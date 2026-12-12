@@ -75,49 +75,57 @@ func TestCommitToolRefusesAProtectedBranchWhileTheConfigForbidsIt(t *testing.T) 
 		c.ProtectedBranches = []string{"main"}
 	}))
 
-	result := call(t, s, "commit", map[string]any{"repoPath": dir})
-	if !result.IsError {
-		t.Fatal("the model committed on main while mcp.allowProtectedBranch was off")
+	if err := os.WriteFile(filepath.Join(dir, "unstaged.txt"), []byte("keep out of the index"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	for _, want := range []string{"/autogit:commit force", "autogit commit"} {
-		if !strings.Contains(text(t, result), want) {
-			t.Errorf("result = %q, want the human path %q spelled out", text(t, result), want)
+	before := run(t, dir, "write-tree")
+	result := call(t, s, "commit", map[string]any{"repoPath": dir, "stageMode": "all"})
+	if !result.IsError {
+		t.Fatal("the server allowed a protected branch commit")
+	}
+	message := text(t, result)
+	for _, want := range []string{"main", "protected", "Report this refusal", "Do not retry or bypass", "/autogit:commit force", "autogit commit"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("missing %q in %q", want, message)
 		}
+	}
+	if got := run(t, dir, "write-tree"); got != before {
+		t.Error("refusal changed the index")
+	}
+	if prov.Sessions != 0 {
+		t.Error("refusal started a provider session")
 	}
 	if cmd := exec.Command("git", "-C", dir, "rev-parse", "HEAD"); cmd.Run() == nil {
 		t.Error("a refusal still created a commit")
 	}
 }
 
-// TestCommitToolDescriptionTellsTheAgentToAsk guards the only thing left that
-// stands between a model and `main` when the key is on: the instruction.
+// The server cannot observe the user's conversation. Check the approval
+// instructions the client receives alongside the tool schema.
 func TestCommitToolDescriptionTellsTheAgentToAsk(t *testing.T) {
 	s := connect(t, builder(t, &mock.Provider{}, nil))
-
 	tools, err := s.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var description string
 	for _, tool := range tools.Tools {
-		if tool.Name == "commit" || tool.Name == "branch" {
-			if !strings.Contains(tool.Description, "without separate approval") {
-				t.Errorf("%s does not permit task-authorized use without separate approval", tool.Name)
-			}
-			if strings.Contains(tool.Description, "Use ONLY when the user explicitly asks") {
-				t.Errorf("%s still requires a separate explicit request", tool.Name)
+		if tool.Name != "commit" && tool.Name != "branch" {
+			continue
+		}
+		description := strings.ToLower(tool.Description)
+		if !strings.Contains(description, "without separate approval") {
+			t.Errorf("%s lacks task approval guidance", tool.Name)
+		}
+		if tool.Name != "commit" {
+			continue
+		}
+		for _, want := range []string{"protected branch", "counts as approval", "do not ask again", "wait for a yes before calling this tool"} {
+			if !strings.Contains(description, want) {
+				t.Errorf("missing %q in %q", want, tool.Description)
 			}
 		}
-		if tool.Name == "commit" {
-			description = tool.Description
-		}
-	}
-	if description == "" {
-		t.Fatal("no commit tool")
-	}
-	for _, want := range []string{"protected", "commit directly to main", "do not ask again", "ask them directly", "before calling this tool", "final"} {
-		if !strings.Contains(strings.ToLower(description), strings.ToLower(want)) {
-			t.Errorf("the description does not mention %q:\n%s", want, description)
+		if strings.Contains(description, "do not retry") {
+			t.Error("the stop instruction belongs in the protected branch error")
 		}
 	}
 }
@@ -213,23 +221,8 @@ func TestCommitTool(t *testing.T) {
 	}
 }
 
-func TestCommitToolHasNoProtectedBranchEscape(t *testing.T) {
-	dir := repo(t)
-	run(t, dir, "branch", "-m", "main")
-
-	prov := &mock.Provider{Replies: []string{"feat: add the greeting file"}}
-	s := connect(t, builder(t, prov, func(c *config.Config) {
-		c.ProtectedBranches = []string{"main"}
-	}))
-
-	result := call(t, s, "commit", map[string]any{"repoPath": dir})
-	if !result.IsError {
-		t.Fatal("the model committed on a protected branch")
-	}
-	if !strings.Contains(text(t, result), "protected") {
-		t.Errorf("result = %q", text(t, result))
-	}
-
+func TestMCPToolParameters(t *testing.T) {
+	s := connect(t, builder(t, &mock.Provider{}, nil))
 	// No parameter may exist through which a model authorises itself, whatever
 	// it is called — `allowProtectedBranch`, `force`, `confirmed`. Pinning the
 	// whole property set rather than searching it for a word is what makes that
@@ -244,6 +237,7 @@ func TestCommitToolHasNoProtectedBranchEscape(t *testing.T) {
 	}
 	for _, tool := range tools.Tools {
 		expected, ok := want[tool.Name]
+		delete(want, tool.Name)
 		if !ok {
 			t.Errorf("unexpected tool %s; add its parameters to this test", tool.Name)
 			continue
@@ -266,6 +260,9 @@ func TestCommitToolHasNoProtectedBranchEscape(t *testing.T) {
 		if got, expect := len(decoded.Properties), len(expected); got != expect {
 			t.Errorf("tool %s has %d parameters, want %d: %s", tool.Name, got, expect, schema)
 		}
+	}
+	if len(want) > 0 {
+		t.Errorf("missing tools: %v", want)
 	}
 }
 
@@ -446,6 +443,9 @@ func TestValidationFailureCarriesTheLastRejectedCandidate(t *testing.T) {
 	result := call(t, s, "commit", map[string]any{"repoPath": dir})
 	if !result.IsError {
 		t.Fatalf("an invalid message committed: %s", text(t, result))
+	}
+	if strings.Contains(text(t, result), "Do not retry or bypass") {
+		t.Errorf("validation failure reported as a branch refusal: %s", text(t, result))
 	}
 	if !strings.Contains(text(t, result), "Feat: Add Thing") {
 		t.Errorf("result = %q, want the rejected candidate", text(t, result))

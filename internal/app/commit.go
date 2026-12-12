@@ -226,8 +226,9 @@ func (a *App) checkProtected(branch git.Branch, req CommitRequest) error {
 	if !a.cfg.MCP.AllowProtectedBranch {
 		return &ProtectedBranchError{
 			Branch: branch.Name,
-			Hint: "MCP commits are disabled on this branch. The user can run `/autogit:commit force` in Claude Code, " +
-				"or `autogit commit` in a terminal",
+			Hint: "MCP commits are disabled on this branch. Report this refusal to the user. " +
+				"Do not retry or bypass the restriction. Only the user may run `autogit commit` in a terminal " +
+				"or `/autogit:commit force` in Claude Code.",
 		}
 	}
 	return nil

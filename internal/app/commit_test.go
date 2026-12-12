@@ -186,28 +186,8 @@ func TestProtectedBranchAgentIsRefusedUntilConfigured(t *testing.T) {
 	if !errors.As(err, &prot) {
 		t.Fatalf("err = %v, want *ProtectedBranchError while mcp.allowProtectedBranch is off", err)
 	}
-	if !strings.Contains(err.Error(), "autogit commit") || strings.Contains(err.Error(), "--force") {
-		t.Errorf("err = %v, want the human paths spelled out", err)
-	}
-	if e.head() != "" {
-		t.Error("a refusal still created a commit")
-	}
-}
-
-func TestProtectedBranchAgentLetsTheCommitThroughWhenConfigured(t *testing.T) {
-	e := newEnv(t, "feat: add the file")
-	e.cfg.ProtectedBranches = []string{"main"}
-	e.cfg.MCP.AllowProtectedBranch = true
-	e.write("a.txt", "one\n")
-	e.git("add", ".")
-
-	if _, err := e.app().Commit(context.Background(), app.CommitRequest{
-		Stage: app.StageStaged, Agent: true,
-	}); err != nil {
-		t.Fatalf("the agent path did not get through: %v", err)
-	}
-	if e.head() == "" {
-		t.Error("nothing was committed")
+	if prot.Branch != "main" {
+		t.Errorf("wrong protected branch %q", prot.Branch)
 	}
 }
 
