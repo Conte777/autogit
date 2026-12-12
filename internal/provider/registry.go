@@ -75,7 +75,11 @@ func Build(cfg *config.Config, env func(string) (string, bool), client *http.Cli
 	}
 
 	if build, wired := subprocesses[spec.Name]; wired {
-		return build(cfg.Providers), nil
+		p := build(cfg.Providers)
+		if claude, ok := p.(*claudecli.Provider); ok {
+			claude.Language = cfg.Language
+		}
+		return p, nil
 	}
 
 	dialect, wired := dialects[spec.Name]

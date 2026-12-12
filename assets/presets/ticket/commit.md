@@ -21,7 +21,7 @@ Format: `<prefix>: <description>`
   fewer; above {{.MaxDescAfterTicket}} it is rejected.
 {{- end}}
 - One line. No body, no footers.
-- The description is English, starts with a lowercase verb and does not end
+- The description is {{if .Language}}{{.Language}}{{else}}English{{end}}, starts with a lowercase verb and does not end
   with a period. Code identifiers after it keep their case:
   `add ShutdownWithContext`, not `add shutdownwithcontext`.
 - Imperative verbs: add, fix, update, remove, refactor.

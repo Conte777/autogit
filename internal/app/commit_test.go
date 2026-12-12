@@ -161,15 +161,15 @@ func TestProtectedBranchGlobMatches(t *testing.T) {
 	}
 }
 
-func TestProtectedBranchQuestionInATerminal(t *testing.T) {
+func TestDirectCLICommitNeedsNoBranchConfirmation(t *testing.T) {
 	e := newEnv(t, "feat: add the file")
 	e.cfg.ProtectedBranches = []string{"main"}
 	e.write("a.txt", "one\n")
 	e.git("add", ".")
 
-	if _, err := e.answering(scripted{confirm: true}).Commit(
-		context.Background(), app.CommitRequest{Stage: app.StageStaged}); err != nil {
-		t.Fatalf("answering yes did not let the commit through: %v", err)
+	if _, err := e.answering(scripted{confirm: false}).Commit(
+		context.Background(), app.CommitRequest{Stage: app.StageStaged, CLI: true}); err != nil {
+		t.Fatalf("direct CLI commit refused: %v", err)
 	}
 }
 
@@ -186,7 +186,7 @@ func TestProtectedBranchAgentIsRefusedUntilConfigured(t *testing.T) {
 	if !errors.As(err, &prot) {
 		t.Fatalf("err = %v, want *ProtectedBranchError while mcp.allowProtectedBranch is off", err)
 	}
-	if !strings.Contains(err.Error(), "--force") {
+	if !strings.Contains(err.Error(), "autogit commit") || strings.Contains(err.Error(), "--force") {
 		t.Errorf("err = %v, want the human paths spelled out", err)
 	}
 	if e.head() != "" {
@@ -211,7 +211,7 @@ func TestProtectedBranchAgentLetsTheCommitThroughWhenConfigured(t *testing.T) {
 	}
 }
 
-// TestProtectedBranchWithoutAgentIgnoresTheKey holds the hook and the CLI to
+// TestProtectedBranchWithoutAgentIgnoresTheKey holds the hook to
 // --force: mcp.allowProtectedBranch must not open a surface that commits
 // silently from a slash command.
 func TestProtectedBranchWithoutAgentIgnoresTheKey(t *testing.T) {
@@ -231,7 +231,7 @@ func TestProtectedBranchWithoutAgentIgnoresTheKey(t *testing.T) {
 	}
 }
 
-func TestForceSkipsTheProtectedBranchCheck(t *testing.T) {
+func TestAgentCannotOverrideProtectionWithHookForce(t *testing.T) {
 	e := newEnv(t, "feat: add the file")
 	e.cfg.ProtectedBranches = []string{"main"}
 	e.write("a.txt", "one\n")
@@ -239,8 +239,8 @@ func TestForceSkipsTheProtectedBranchCheck(t *testing.T) {
 
 	if _, err := e.app().Commit(context.Background(), app.CommitRequest{
 		Stage: app.StageStaged, Force: true, Agent: true,
-	}); err != nil {
-		t.Fatalf("--force did not get through: %v", err)
+	}); err == nil || e.head() != "" {
+		t.Fatal("hook override bypassed MCP protection")
 	}
 }
 

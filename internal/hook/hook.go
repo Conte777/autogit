@@ -45,6 +45,7 @@ type Command struct {
 	Tracked bool
 	Force   bool
 	DryRun  bool
+	Hint    string
 	// Args are the words after `/branch`, still unsplit: only the preset knows
 	// which leading word is a ticket id and which is description text.
 	Args []string
@@ -130,7 +131,21 @@ func Parse(prompt string) (Command, bool) {
 		return cmd, true
 	}
 
-	for _, word := range strings.Fields(rest) {
+	for rest != "" {
+		end := strings.IndexAny(rest, " \t\r\n")
+		if end < 0 {
+			end = len(rest)
+		}
+		word := rest[:end]
+		rest = strings.TrimSpace(rest[end:])
+		if word == "--hint" {
+			cmd.Hint = rest
+			break
+		}
+		if hint, ok := strings.CutPrefix(word, "--hint="); ok {
+			cmd.Hint = strings.TrimSpace(hint + " " + rest)
+			break
+		}
 		switch strings.ToLower(strings.TrimPrefix(word, "--")) {
 		case "all", "a":
 			cmd.All = true

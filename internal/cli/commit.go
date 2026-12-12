@@ -19,11 +19,12 @@ func openRepo(ctx context.Context, path string, prompter ui.Prompter) (*git.Repo
 	return git.Open(ctx, path, git.Options{Interactive: prompter.Interactive()})
 }
 
-func commitCmd(g *globals, out *ui.UI) *cobra.Command {
+func commitCmd(g *globals, out *ui.UI, splitCommand bool) *cobra.Command {
 	var (
 		all     bool
 		tracked bool
-		force   bool
+		hint    string
+		split   = splitCommand
 		dryRun  bool
 	)
 
@@ -37,8 +38,12 @@ func commitCmd(g *globals, out *ui.UI) *cobra.Command {
 			}
 			req := app.CommitRequest{
 				Stage:   app.StageModeFor(all, tracked),
-				Force:   force,
+				Hint:    hint,
+				CLI:     true,
 				Preview: dryRun,
+			}
+			if splitCommand || cmd.Flags().Changed("split") {
+				req.Split = &split
 			}
 			return runCommit(cmd.Context(), g, out, req)
 		},
@@ -46,25 +51,35 @@ func commitCmd(g *globals, out *ui.UI) *cobra.Command {
 
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "stage everything first, including untracked files")
 	cmd.Flags().BoolVar(&tracked, "tracked", false, "stage tracked files first")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "allow a protected branch")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print the message without committing")
+	cmd.Flags().StringVar(&hint, "hint", "", "optional context for the commit message")
+	if splitCommand {
+		cmd.Use = "split"
+		cmd.Short = "Group related staged files and commit each group"
+	} else {
+		cmd.Flags().BoolVar(&split, "split", false, "group related files into separate commits")
+		cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print one message without splitting or committing")
+	}
 	return cmd
 }
 
 func commitMsgCmd(g *globals, out *ui.UI) *cobra.Command {
-	return &cobra.Command{
+	var hint string
+	cmd := &cobra.Command{
 		Use:   "commit-msg",
 		Short: "Print the message that `commit` would use, without committing",
-		Long: "commit-msg runs the exact code path `commit` runs and stops before the\n" +
-			"commit, so the preview cannot differ from what would land.",
-		Args: cobra.NoArgs,
+		Long:  "Generate a single message for the staged changes without splitting or committing.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runCommit(cmd.Context(), g, out, app.CommitRequest{
 				Stage:   app.StageStaged,
+				Hint:    hint,
+				CLI:     true,
 				Preview: true,
 			})
 		},
 	}
+	cmd.Flags().StringVar(&hint, "hint", "", "optional context for the commit message")
+	return cmd
 }
 
 func runCommit(ctx context.Context, g *globals, out *ui.UI, req app.CommitRequest) error {
@@ -73,6 +88,7 @@ func runCommit(ctx context.Context, g *globals, out *ui.UI, req app.CommitReques
 		return err
 	}
 
+	req.Warn = out.Warn
 	result, err := a.Commit(ctx, req)
 	if err != nil {
 		return err

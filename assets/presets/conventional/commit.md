@@ -24,7 +24,7 @@ Rules for the subject line:
   A subject on target, 62 characters:
   feat: add ShutdownWithContext so the server drains connections
 {{- end}}
-- `<description>` is English in the imperative mood (add, fix, update, remove,
+- `<description>` is {{if .Language}}{{.Language}}{{else}}English{{end}} in the imperative mood (add, fix, update, remove,
   refactor) and starts with a lowercase verb. Code identifiers after it keep
   their case: `add ShutdownWithContext`, not `add shutdownwithcontext`.
 - No period at the end.

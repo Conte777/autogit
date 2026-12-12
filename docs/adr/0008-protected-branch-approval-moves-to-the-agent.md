@@ -1,5 +1,10 @@
 # Protected-branch approval is the agent's to ask for
 
+Update: a direct request naming the protected branch is already explicit
+approval for that change in that repository. Ask only when approval is missing.
+The CLI now trusts the direct command. The hook retains its force option.
+This supersedes the original CLI and unconditional question wording below.
+
 ADR _A protected branch over MCP takes the user's consent, never the model's
 word_ (0005) put the question on a channel the model could neither see nor
 forge: MCP elicitation. The server returned the question as an `InputRequests`

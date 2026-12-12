@@ -95,6 +95,9 @@ func typeSchemas(workspace *jsonschema.Schema) (map[reflect.Type]*jsonschema.Sch
 // applyProviderEnum takes the list of providers from the table, not a struct
 // tag: a name spelled in two places is the drift this schema exists to catch.
 func applyProviderEnum(s *jsonschema.Schema) {
+	if split := s.Properties["split"]; split != nil {
+		split.Enum = []any{"off", "ask", "always"}
+	}
 	p, ok := s.Properties["provider"]
 	if !ok {
 		return

@@ -66,7 +66,7 @@ func (a *App) Root() string { return a.repo.Root() }
 // moment, inside Repo.Commit, and both losses are the same state to a caller.
 var ErrNothingToCommit = git.ErrNothingToCommit
 
-// ProtectedBranchError means the branch needs an explicit --force.
+// ProtectedBranchError reports a refusal on the hook or MCP.
 type ProtectedBranchError struct {
 	Branch string
 	Hint   string

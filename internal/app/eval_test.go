@@ -278,7 +278,7 @@ func runEvalCase(ctx context.Context, c evalCase) evalResult {
 			return fail(errors.New("the commit changes no files"))
 		}
 		var out gen.Result
-		out, genErr = a.generateMessage(ctx, branch, diff)
+		out, genErr = a.generateMessage(ctx, branch, diff, "")
 		value = out.Value
 	case branchCase:
 		start = time.Now()

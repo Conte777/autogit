@@ -150,3 +150,21 @@ func (Noop) Confirm(string, bool) (bool, error)      { return false, ErrNoInput 
 func (Noop) Choose(string, []Option) (string, error) { return "", ErrNoInput }
 func (Noop) Interactive() bool                       { return false }
 func (Noop) Start(string) func()                     { return func() {} }
+
+func (u *UI) Text(question, fallback string) (string, error) {
+	if !u.interactive {
+		return "", ErrNoInput
+	}
+	if fallback != "" {
+		question += " [" + fallback + "]"
+	}
+	_, _ = fmt.Fprint(u.err, question+" ")
+	line, err := u.in.ReadString('\n')
+	if err != nil {
+		return "", ErrNoInput
+	}
+	if value := strings.TrimSpace(line); value != "" {
+		return value, nil
+	}
+	return fallback, nil
+}

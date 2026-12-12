@@ -133,18 +133,19 @@ already staged, everything, or tracked files.
 _Avoid_: add mode, staging strategy
 
 **Protected branch**:
-A branch matching a configured glob, where committing requires an explicit
-override. `--force` is the override where a human is typing. Over MCP the
-override is the agent's own assertion that it asked the user, which the global
-`mcp.allowProtectedBranch` permits and, off by default, refuses.
-_Avoid_: main branch, locked branch
+A branch matching a configured glob. The CLI accepts the user's direct
+command. The hook requires `force`. MCP requires both global
+`mcp.allowProtectedBranch` and explicit approval for that change and branch.
 
 **Agent assertion**:
-An agent's word that it put a protected branch to the user and got a yes, made
-by calling the MCP `commit` tool at all — the tool's description is what asks it
-to. It is an instruction the agent is trusted to have followed, not a fact the
-server can check, which is why the global key gating it is off by default.
-_Avoid_: consent, approval, confirmation
+By invoking the MCP tool, the agent asserts it has the user's approval. A
+direct instruction naming the target branch counts. Otherwise the agent must
+ask. The server can enforce the global setting but cannot verify the dialogue.
+
+**Split**:
+A partition of staged files into ordered commits. Each file belongs to exactly
+one group. Both paths of a rename stay together. All messages pass validation
+before Git starts recording the series.
 
 **Global config**:
 The user's own config file. The only place that may choose a provider.

@@ -32,6 +32,12 @@ brew install Conte777/tap/autogit
 go install github.com/Conte777/autogit/cmd/autogit@latest
 ```
 
+Run `autogit init` to choose a provider, preset, confirmation preference
+and commit language. It detects installed CLIs and key availability, offers
+a test ping, and creates a new global file without overwriting an existing one.
+For a local model, choose Ollama or LM Studio and enter its installed model name.
+The OpenAI-compatible adapter uses any configured OpenAI or fallback key.
+
 Check that it can reach a model:
 
 ```sh
@@ -44,7 +50,10 @@ autogit doctor
 autogit commit                # commit what is staged
 autogit commit --all          # stage everything first, including untracked
 autogit commit --tracked      # stage tracked files first
-autogit commit --force        # allow a protected branch
+autogit commit --hint "avoid duplicate charges on retry"
+autogit inspect               # staged files, filtered sizes and exclusions
+autogit inspect --patch       # include the diff text sent for generation
+autogit split                 # same as autogit commit --split
 autogit commit --dry-run      # print the message, commit nothing
 
 autogit commit-msg            # the same code path, stopped before the commit
@@ -53,13 +62,33 @@ autogit branch CUS-1234 add user auth
 autogit branch                # infer both the type and the slug from the diff
 ```
 
-On a terminal autogit asks before doing anything surprising: committing on a
-protected branch, or picking what to stage when the index is empty and the tree
-is not. `--no-input` turns every question into an error that names the flag you
-should have passed. git is told the same thing autogit knows: wherever autogit
-has nobody to ask — `--no-input`, a redirected stdout, mcp, the hook — git will
-not stop for a credential or askpass prompt of its own either. Credential
-storage keeps working; it answers without asking.
+The CLI accepts the current branch, including protected branches, even with
+`--no-input`. Remove `--force` and `-f` from existing scripts. The Claude Code
+hook and MCP retain their own protected-branch rules.
+
+If the index is empty, choose everything, tracked files, manual selection or
+cancel. In manual selection, type a file number to toggle it and `d` to finish.
+With staged changes, the default command uses exactly what is staged.
+`inspect` reads the staged diff without calling a model. It reports excluded
+bodies and truncation. Git's prepared messages skip generation altogether.
+
+Use `--hint` on `commit` or `commit-msg` for optional author context. For MCP
+pass `hint`. In Claude Code put it last, as in
+`/autogit:commit all --hint avoid duplicate charges on retry`.
+Every word after the flag belongs to the hint.
+
+### Splitting commits
+
+Set global `split` to `"off"` (default), `"ask"` or `"always"`. With two or more
+staged files, `"ask"` prompts before planning. Pass `--split` or `--split=false`
+to override it, including in scripts. MCP has its own global `mcp.split` boolean
+(default false). The hook, previews and in-progress Git operations stay single.
+
+The model groups whole files and may keep related changes together in one commit.
+Each group gets its own validated message before the first commit. With
+`confirm` enabled the terminal shows the groups together for approval.
+If Git stops mid-series, earlier commits remain and the rest stays staged.
+Check `git log` and `git status` before continuing.
 
 ### When git has already written the message
 
@@ -99,7 +128,7 @@ Set `"preparedMessage": false` to generate a message in these states instead.
 | 2 | usage error |
 | 3 | not a git repository, a state that blocks committing, unresolved conflicts, or a git command that failed or timed out |
 | 4 | nothing to commit |
-| 5 | protected branch without `--force` |
+| 5 | protected branch refusal |
 | 6 | provider failure (missing binary, 401, timeout, network) |
 | 7 | validation failed after every attempt |
 | 8 | configuration error |
@@ -119,11 +148,14 @@ or `~/.config/autogit/config.json` → built-in defaults.
   "provider": "claude-cli",
   "preset": "conventional",
   "confirm": false,
+  "language": "English",
+  "split": "off",
   "preparedMessage": true,
   "attempts": 3,
   "timeout": "90s",
   "protectedBranches": ["main", "master", "develop", "stage", "staging", "release/*"],
   "mcp": {
+    "split": false,
     "allowProtectedBranch": false
   },
   "diff": {
@@ -148,6 +180,10 @@ or `~/.config/autogit/config.json` → built-in defaults.
 ```
 
 Run `autogit schema` to print the schema the config validates against.
+
+Set `language` to a language name such as `Russian` for the description and
+body. It goes into the prompt and, with Claude Code, the session's language
+setting. Prefixes, identifiers and ticket rules stay unchanged.
 
 ### Settings scoped to a directory
 
@@ -183,7 +219,7 @@ file is a startup error, not a warning.
 ### The repository file is untrusted input
 
 A `.autogit.json` you cloned along with someone else's repository may set only
-`preset`, `presets.*`, `protectedBranches`, `confirm`, `preparedMessage`,
+`preset`, `presets.*`, `protectedBranches`, `language`, `confirm`, `preparedMessage`,
 `diff.maxBytes` and `diff.context`. `provider`,
 `providers.*` and `mcp` are global-only: otherwise `providers.claude-cli.binary` from
 a stranger's repo would be arbitrary code execution, and `baseUrl` would be a
@@ -340,14 +376,12 @@ branches and commit to unprotected branches as needed for your requested task,
 without separate approval. Explicit consent is required for commits to branches
 listed in `protectedBranches`.
 
-By default a protected branch is refused outright, and only a human lifts it —
-`autogit commit --force` in a terminal, or `/autogit:commit force` in Claude
-Code. Set `mcp.allowProtectedBranch` in your global config and the tool commits
-instead, on the agent's word that it asked you first: its description instructs
-the agent to put the question to you and wait for the answer before calling it
-at all. That is an instruction, not a mechanism — the key is off by default for
-exactly that reason, and it is global-only, so no cloned repository can turn it
-on.
+MCP refuses protected branches by default. With `mcp.allowProtectedBranch`
+enabled globally, “commit directly to main” already grants permission for that
+change on that branch in that repository. The agent should ask only if that
+permission is missing. A general “commit” does not grant it. The agent must
+respect a server refusal. A human can use `autogit commit` directly or
+`/autogit:commit force` in Claude Code.
 
 ## Two ways to reach Claude
 

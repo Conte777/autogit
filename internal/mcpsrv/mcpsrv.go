@@ -21,6 +21,7 @@ import (
 type CommitInput struct {
 	RepoPath  string `json:"repoPath" jsonschema:"absolute path to the repository, or any directory inside it"`
 	StageMode string `json:"stageMode,omitempty" jsonschema:"staged (default), all (git add -A first) or tracked (git add -u first)"`
+	Hint      string `json:"hint,omitempty" jsonschema:"optional context about why the changes were made"`
 	DryRun    bool   `json:"dryRun,omitempty" jsonschema:"generate the message and return it without committing"`
 }
 
@@ -67,13 +68,13 @@ func (s *Server) Register(m *mcp.Server) {
 			"server-side from the diff. You do not write or pass the message.\n\n" +
 			"Use as needed to complete the user's requested task. Commits to " +
 			"unprotected branches may proceed without separate approval.\n\n" +
-			"Committing to a branch autogit's `protectedBranches` declares protected " +
-			"needs the user's explicit yes, obtained by you BEFORE calling this tool — " +
-			"ask them directly (with `AskUserQuestion` where you have it) and wait for " +
-			"the answer. Never assume it, and never infer it from an earlier " +
-			"instruction to commit. You cannot tell from here which branches are " +
-			"protected: the set is the user's configuration, it is wider than `main`, " +
-			"and it is the server that decides.\n\n" +
+			"For a protected branch, the user's explicit instruction for this change " +
+			"in this repository naming that branch (e.g. 'commit directly to main') " +
+			"already grants approval. Do not ask again. If approval is missing, " +
+			"ask them directly and wait for a yes before calling this tool. A generic " +
+			"'commit' or approval for another branch or task does not count. " +
+			"The protected set is configured per repository and may include other branches. " +
+			"When enabled, automatic splitting may create multiple commits.\n\n" +
 			"A refusal from this tool is final. Do not retry it, do not run `autogit` " +
 			"or `git commit` yourself, and do not reach around autogit by any other " +
 			"route — report the refusal to the user and let them answer it.",
@@ -96,6 +97,7 @@ func (s *Server) commit(ctx context.Context, _ *mcp.CallToolRequest, in CommitIn
 			Stage:   app.ParseStageMode(in.StageMode),
 			Preview: in.DryRun,
 			Agent:   true,
+			Hint:    in.Hint,
 		})
 		if err != nil {
 			return "", err

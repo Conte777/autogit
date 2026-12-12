@@ -20,6 +20,19 @@
       "type": "string",
       "description": "name of the commit/branch format"
     },
+    "language": {
+      "type": "string",
+      "description": "language for commit descriptions and bodies"
+    },
+    "split": {
+      "type": "string",
+      "description": "CLI commit splitting: off, ask or always",
+      "enum": [
+        "off",
+        "ask",
+        "always"
+      ]
+    },
     "confirm": {
       "type": "boolean",
       "description": "ask before committing; honoured only on an interactive terminal"
@@ -45,7 +58,7 @@
       "items": {
         "type": "string"
       },
-      "description": "branch name globs that require --force"
+      "description": "protected branches for MCP and the Claude Code hook"
     },
     "diff": {
       "type": "object",
@@ -77,9 +90,13 @@
     "mcp": {
       "type": "object",
       "properties": {
+        "split": {
+          "type": "boolean",
+          "description": "automatically group staged files into commits"
+        },
         "allowProtectedBranch": {
           "type": "boolean",
-          "description": "let the commit tool commit to a protected branch after the agent has asked the user, instead of refusing"
+          "description": "let the commit tool commit to a protected branch with explicit user approval, instead of refusing"
         }
       },
       "additionalProperties": false
@@ -342,6 +359,19 @@
             "type": "string",
             "description": "name of the commit/branch format"
           },
+          "language": {
+            "type": "string",
+            "description": "language for commit descriptions and bodies"
+          },
+          "split": {
+            "type": "string",
+            "description": "CLI commit splitting: off, ask or always",
+            "enum": [
+              "off",
+              "ask",
+              "always"
+            ]
+          },
           "confirm": {
             "type": "boolean",
             "description": "ask before committing; honoured only on an interactive terminal"
@@ -367,7 +397,7 @@
             "items": {
               "type": "string"
             },
-            "description": "branch name globs that require --force"
+            "description": "protected branches for MCP and the Claude Code hook"
           },
           "diff": {
             "type": "object",
@@ -399,9 +429,13 @@
           "mcp": {
             "type": "object",
             "properties": {
+              "split": {
+                "type": "boolean",
+                "description": "automatically group staged files into commits"
+              },
               "allowProtectedBranch": {
                 "type": "boolean",
-                "description": "let the commit tool commit to a protected branch after the agent has asked the user, instead of refusing"
+                "description": "let the commit tool commit to a protected branch with explicit user approval, instead of refusing"
               }
             },
             "additionalProperties": false
