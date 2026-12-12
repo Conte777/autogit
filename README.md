@@ -319,9 +319,12 @@ codex plugin add autogit@autogit
 
 Start a new Codex session. Use `$autogit:commit-msg` to preview a message for
 staged changes, `$autogit:commit` to commit, or `$autogit:branch` to create and
-switch to a branch. You can also ask Codex in plain language. The plugin
-provides the `commit` and `branch` MCP tools and runs `autogit hook` on prompt
-submission when hooks are enabled. Review the hook in `/hooks` before trusting it.
+switch to a branch. These skills guide the model through the `commit` and
+`branch` MCP tools. You can also ask Codex in plain language.
+
+The optional `autogit hook` handles matching slash commands such as
+`/autogit:commit-msg` directly when the client forwards them to
+`UserPromptSubmit`. Review the hook in `/hooks` before trusting it.
 
 Run `codex plugin list -m autogit` and `codex mcp list` to check the installation.
 Remove any duplicate manual registration of the same MCP server or hook.
