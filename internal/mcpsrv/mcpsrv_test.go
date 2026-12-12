@@ -79,7 +79,7 @@ func TestCommitToolRefusesAProtectedBranchWhileTheConfigForbidsIt(t *testing.T) 
 	if !result.IsError {
 		t.Fatal("the model committed on main while mcp.allowProtectedBranch was off")
 	}
-	for _, want := range []string{"/autogit:commit force", "--force"} {
+	for _, want := range []string{"/autogit:commit force", "autogit commit"} {
 		if !strings.Contains(text(t, result), want) {
 			t.Errorf("result = %q, want the human path %q spelled out", text(t, result), want)
 		}
@@ -115,7 +115,7 @@ func TestCommitToolDescriptionTellsTheAgentToAsk(t *testing.T) {
 	if description == "" {
 		t.Fatal("no commit tool")
 	}
-	for _, want := range []string{"protected", "ask them directly", "before calling this tool", "final"} {
+	for _, want := range []string{"protected", "commit directly to main", "do not ask again", "ask them directly", "before calling this tool", "final"} {
 		if !strings.Contains(strings.ToLower(description), strings.ToLower(want)) {
 			t.Errorf("the description does not mention %q:\n%s", want, description)
 		}
@@ -235,7 +235,7 @@ func TestCommitToolHasNoProtectedBranchEscape(t *testing.T) {
 	// whole property set rather than searching it for a word is what makes that
 	// an invariant instead of a spelling check.
 	want := map[string]map[string]bool{
-		"commit": {"repoPath": true, "stageMode": true, "dryRun": true},
+		"commit": {"repoPath": true, "stageMode": true, "dryRun": true, "hint": true},
 		"branch": {"repoPath": true, "ticket": true, "description": true},
 	}
 	tools, err := s.ListTools(context.Background(), nil)

@@ -18,9 +18,11 @@ type DiffOptions struct {
 
 // Diff is what gets shown to the model.
 type Diff struct {
-	Files     []string // always complete, never truncated
-	Text      string
-	Truncated bool
+	Files            []string // always complete, never truncated
+	Text             string
+	Truncated        bool
+	ReadBytes        int
+	ReadLimitReached bool
 }
 
 // Empty reports whether there is anything to describe.
@@ -80,17 +82,18 @@ func (r *Repo) diff(ctx context.Context, opts DiffOptions, base []string) (Diff,
 	if err != nil {
 		return Diff{}, err
 	}
+	read := len(body)
 	if over {
 		body = wholeSections(body)
 	} else if opts.MaxBytes <= 0 || len(body) <= opts.MaxBytes {
-		return Diff{Files: files, Text: body}, nil
+		return Diff{Files: files, ReadBytes: read, Text: body}, nil
 	}
 
 	stat, _, err := r.runBounded(ctx, defaultTimeout, opts.MaxBytes, "", r.diffArgs(opts, base, true)...)
 	if err != nil {
 		return Diff{}, err
 	}
-	return Diff{Files: files, Text: shrink(body, stat, opts.MaxBytes), Truncated: true}, nil
+	return Diff{Files: files, Text: shrink(body, stat, opts.MaxBytes), Truncated: true, ReadBytes: read, ReadLimitReached: over}, nil
 }
 
 func (r *Repo) diffFiles(ctx context.Context, base []string) ([]string, error) {
@@ -213,4 +216,16 @@ func cutLines(s string, maxBytes int) string {
 		return cut[:i+1]
 	}
 	return cut
+}
+
+// IncludedFiles applies the same filters as the patch, before truncation.
+func (r *Repo) IncludedFiles(ctx context.Context, opts DiffOptions) ([]string, error) {
+	args := []string{"diff", "--cached", "--name-only", "-z"}
+	if opts.IgnoreSubmodules {
+		args = append(args, "--ignore-submodules=all")
+	}
+	args = append(args, "--")
+	args = append(args, opts.ExcludePathspecs...)
+	out, err := r.run(ctx, defaultTimeout, "", args...)
+	return splitZ(out), err
 }

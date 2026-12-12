@@ -49,6 +49,8 @@ func TestBadInvocationIsAUsageError(t *testing.T) {
 	}{
 		{"a command that no longer exists", []string{"install"}},
 		{"a misspelled command", []string{"commt"}},
+		{"removed force flag", []string{"commit", "--force"}},
+		{"removed force shorthand", []string{"commit", "-f"}},
 		{"a bad flag on the root", []string{"--bogus"}},
 		{"a bad flag on a subcommand", []string{"schema", "--bogus"}},
 		{"a bad flag on a leaf command", []string{"preset", "list", "--bogus"}},

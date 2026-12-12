@@ -31,14 +31,20 @@ const (
 
 // Provider starts one `claude` process per session.
 type Provider struct {
-	Binary string
-	Model  string
+	Language string
+	Binary   string
+	Model    string
 	// ExtraArgs is appended verbatim, for flags autogit does not model.
 	ExtraArgs []string
 	// Thinking lets the child deliberate before it answers. Off by default,
 	// and off is the only setting autogit can hold the child to: the amount a
 	// thinking model spends is the CLI's business, not a number to pass it.
 	Thinking bool
+}
+
+func (p Provider) WithLanguage(language string) gen.Provider {
+	p.Language = language
+	return &p
 }
 
 func (p *Provider) Name() string { return "claude-cli" }
@@ -70,6 +76,10 @@ func (p *Provider) args(system string) []string {
 	}
 	if p.Model != "" {
 		args = append(args, "--model", p.Model)
+	}
+	if p.Language != "" {
+		settings, _ := json.Marshal(map[string]string{"language": p.Language})
+		args = append(args, "--settings", string(settings))
 	}
 	return append(args, p.ExtraArgs...)
 }

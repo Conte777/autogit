@@ -49,6 +49,7 @@ func runHookCommand(ctx context.Context, g *globals, c hook.Command) (string, er
 		result, err := a.Commit(ctx, app.CommitRequest{
 			Stage:   app.StageModeFor(c.All, c.Tracked),
 			Force:   c.Force,
+			Hint:    c.Hint,
 			Preview: c.DryRun || c.Kind == hook.KindCommitMsg,
 		})
 		if err != nil {

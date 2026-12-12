@@ -41,7 +41,7 @@ func Load(opts Options) (*Config, error) {
 	cfg := Default()
 	cfg.env = opts.Env
 
-	globalPath := globalPathFor(opts)
+	globalPath := opts.GlobalConfigPath()
 	if data, ok, err := readIfExists(globalPath); err != nil {
 		return nil, err
 	} else if ok {
@@ -66,6 +66,11 @@ func Load(opts Options) (*Config, error) {
 	if err := applyEnv(&cfg, opts.Env); err != nil {
 		return nil, err
 	}
+	switch cfg.Split {
+	case "off", "ask", "always":
+	default:
+		return nil, configErr("split must be off, ask or always")
+	}
 	return &cfg, nil
 }
 
@@ -88,7 +93,7 @@ func CheckFiles(opts Options) []FileCheck {
 		path     string
 		validate func([]byte) error
 	}{
-		{globalPathFor(opts), ValidateDocument},
+		{opts.GlobalConfigPath(), ValidateDocument},
 		{repoPathFor(opts), validateRepoDocument},
 	} {
 		if layer.path == "" {
@@ -103,7 +108,10 @@ func CheckFiles(opts Options) []FileCheck {
 	return checks
 }
 
-func globalPathFor(opts Options) string {
+func (opts Options) GlobalConfigPath() string {
+	if opts.Env == nil {
+		opts.Env = os.LookupEnv
+	}
 	if opts.GlobalPath != "" {
 		return opts.GlobalPath
 	}
@@ -165,6 +173,7 @@ type repoConfig struct {
 	Preset            string                    `json:"preset,omitempty"`
 	Presets           map[string]PresetOverride `json:"presets,omitempty"`
 	ProtectedBranches []string                  `json:"protectedBranches,omitempty"`
+	Language          *string                   `json:"language,omitempty"`
 	Confirm           *bool                     `json:"confirm,omitempty"`
 	PreparedMessage   *bool                     `json:"preparedMessage,omitempty"`
 	Diff              json.RawMessage           `json:"diff,omitempty"`
@@ -177,7 +186,7 @@ func applyRepo(cfg *Config, data []byte, path string) error {
 	var repo repoConfig
 	if err := decodeStrict(data, &repo); err != nil {
 		return configErr("%s: %v\n"+
-			"a repository config may only set preset, presets, protectedBranches, confirm, "+
+			"a repository config may only set preset, presets, protectedBranches, language, confirm, "+
 			"preparedMessage, diff.maxBytes and diff.context; "+
 			"provider, provider settings, mcp and workspaces are global-only", path, err)
 	}
@@ -187,6 +196,9 @@ func applyRepo(cfg *Config, data []byte, path string) error {
 	}
 	if repo.ProtectedBranches != nil {
 		cfg.ProtectedBranches = repo.ProtectedBranches
+	}
+	if repo.Language != nil {
+		cfg.Language = *repo.Language
 	}
 	if repo.Confirm != nil {
 		cfg.Confirm = *repo.Confirm

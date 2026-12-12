@@ -43,7 +43,7 @@ func documentSchema[T any]() (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, err
 	}
-	applyProviderEnum(s)
+	applyConfigEnums(s)
 	clearRequired(s)
 	return s, nil
 }
@@ -64,7 +64,7 @@ func workspaceSchema() (*jsonschema.Schema, error) {
 		Type:        "string",
 		Description: "directory whose repositories the rule applies to",
 	}
-	applyProviderEnum(s)
+	applyConfigEnums(s)
 	return s, nil
 }
 
@@ -92,9 +92,11 @@ func typeSchemas(workspace *jsonschema.Schema) (map[reflect.Type]*jsonschema.Sch
 	}, nil
 }
 
-// applyProviderEnum takes the list of providers from the table, not a struct
-// tag: a name spelled in two places is the drift this schema exists to catch.
-func applyProviderEnum(s *jsonschema.Schema) {
+// Both the global file and workspace rules share these enums.
+func applyConfigEnums(s *jsonschema.Schema) {
+	if split := s.Properties["split"]; split != nil {
+		split.Enum = []any{"off", "ask", "always"}
+	}
 	p, ok := s.Properties["provider"]
 	if !ok {
 		return

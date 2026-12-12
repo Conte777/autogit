@@ -27,6 +27,13 @@ const (
 // the message alone, so `autogit commit-msg > file` stays usable; SummaryHuman
 // leaves the prepared-message note to the caller, which writes it to stderr.
 func (r CommitResult) Summary(style SummaryStyle) string {
+	if len(r.Parts) > 0 {
+		var lines []string
+		for _, part := range r.Parts {
+			lines = append(lines, part.Summary(style))
+		}
+		return strings.Join(lines, "\n")
+	}
 	if r.Preview {
 		if style == SummaryHuman {
 			return r.Message

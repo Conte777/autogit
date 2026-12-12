@@ -62,7 +62,10 @@ func Root(v Version) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return &usageError{err} })
 
 	root.AddCommand(
-		commitCmd(g, out),
+		initCmd(g, out),
+		inspectCmd(g, out),
+		commitCmd(g, out, false),
+		commitCmd(g, out, true),
 		commitMsgCmd(g, out),
 		branchCmd(g, out),
 		schemaCmd(out),

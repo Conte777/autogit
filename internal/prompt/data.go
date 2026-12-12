@@ -5,6 +5,7 @@ import "github.com/Conte777/autogit/internal/validate"
 // CommitData is the template contract of a commit prompt. Every field a
 // template may reference lives here; anything else fails at load time.
 type CommitData struct {
+	Language              string
 	Ticket                string // "" when the branch carries none — never invent one
 	Branch                string
 	Detached              bool

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/gen"
 	"github.com/Conte777/autogit/internal/git"
 	"github.com/Conte777/autogit/internal/preset"
@@ -52,10 +53,14 @@ func ParseStageMode(s string) StageMode {
 // CommitRequest is one commit or commit-msg run.
 type CommitRequest struct {
 	Stage StageMode
+	CLI   bool
+	Hint  string
+	Split *bool
+	Warn  func(string, ...any)
 	// Force permits a protected branch. Only a human can set it.
 	Force bool
 	// Agent says the caller is an agent that was told, by the tool's own
-	// description, to ask the user before committing to a protected branch.
+	// description, to obtain explicit approval for this branch and change.
 	// Set by the MCP surface, never by the model.
 	Agent bool
 	// Preview generates the message and stops — this is `commit-msg`, which is
@@ -65,6 +70,7 @@ type CommitRequest struct {
 
 // CommitResult is what happened.
 type CommitResult struct {
+	Parts     []CommitResult
 	Message   string
 	Hash      string
 	ShortHash string
@@ -77,8 +83,7 @@ type CommitResult struct {
 
 // Commit stages, generates, checks and commits.
 //
-// The invariant on every error path: nothing is committed, and the index is
-// touched only where the caller explicitly asked for it via Stage.
+// Split errors report any completed commits. Uncommitted groups stay staged.
 func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, error) {
 	st, err := a.repo.State(ctx)
 	if err != nil {
@@ -119,12 +124,40 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 	out := CommitResult{Preview: req.Preview, Prepared: op}
 	if op != git.OpNone {
 		out.Message = prepared
-	}
-	generated, msgErr := a.messageFor(ctx, op, branch)
-	if msgErr != nil {
-		return CommitResult{}, msgErr
-	}
-	if op == git.OpNone {
+	} else {
+		var diff git.Diff
+		var snapshot git.Snapshot
+		if !req.Preview && st.Op == git.OpNone && a.splitEnabled(req) {
+			snapshot, err = a.repo.Snapshot(ctx)
+			if err != nil {
+				return CommitResult{}, err
+			}
+			diff, err = a.repo.SnapshotDiff(ctx, snapshot, a.diffOptions())
+		} else {
+			diff, err = a.repo.StagedDiff(ctx, a.diffOptions())
+		}
+		if err != nil {
+			return CommitResult{}, err
+		}
+		if diff.Empty() {
+			return CommitResult{}, ErrNothingToCommit
+		}
+		if diff.Truncated && req.Warn != nil {
+			req.Warn("Diff truncated. The file list is complete.")
+		}
+		if snapshot.Tree != "" && len(diff.Files) > 1 {
+			split, splitErr := a.confirmSplit(req)
+			if splitErr != nil {
+				return CommitResult{}, splitErr
+			}
+			if split {
+				return a.splitCommit(ctx, branch, snapshot, diff, req.Hint)
+			}
+		}
+		generated, msgErr := a.messageFor(ctx, branch, diff, req.Hint)
+		if msgErr != nil {
+			return CommitResult{}, msgErr
+		}
 		out.Message, out.Attempts = generated.Value, generated.Attempts
 	}
 	if req.Preview {
@@ -144,29 +177,11 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 	return out, nil
 }
 
-// messageFor checks that there is something to describe and, when git left no
-// message to reuse, generates one. It is its own method so that the progress
-// report is put down by a defer here rather than in Commit, where it would
-// still be spinning under confirmCommit's question.
-func (a *App) messageFor(ctx context.Context, op git.Operation, branch git.Branch) (gen.Result, error) {
-	if op == git.OpMerge {
-		return gen.Result{}, nil
-	}
-	diff, err := a.repo.StagedDiff(ctx, a.diffOptions())
-	if err != nil {
-		return gen.Result{}, err
-	}
-	if diff.Empty() {
-		return gen.Result{}, ErrNothingToCommit
-	}
-	// The passthrough path never reaches the model, so the phrase would lie.
-	if op != git.OpNone {
-		return gen.Result{}, nil
-	}
+func (a *App) messageFor(ctx context.Context, branch git.Branch, diff git.Diff, hint string) (gen.Result, error) {
 	stop := a.progress.Start(commitProgressLabel)
 	defer stop()
 
-	return a.generateMessage(ctx, branch, diff)
+	return a.generateMessage(ctx, branch, diff, hint)
 }
 
 // preparedMessage returns the message git already wrote for this state, or the
@@ -199,18 +214,7 @@ func (a *App) requireResolved(ctx context.Context) error {
 }
 
 func (a *App) checkProtected(branch git.Branch, req CommitRequest) error {
-	if branch.Detached || req.Force || !validate.IsProtected(branch.Name, a.cfg.ProtectedBranches) {
-		return nil
-	}
-	if a.prompt.Interactive() {
-		ok, err := a.prompt.Confirm(
-			fmt.Sprintf("Branch %q is protected. Commit anyway?", branch.Name), false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrCanceled
-		}
+	if (!req.Agent && (req.CLI || req.Force)) || branch.Detached || !validate.IsProtected(branch.Name, a.cfg.ProtectedBranches) {
 		return nil
 	}
 	if !req.Agent {
@@ -222,8 +226,8 @@ func (a *App) checkProtected(branch git.Branch, req CommitRequest) error {
 	if !a.cfg.MCP.AllowProtectedBranch {
 		return &ProtectedBranchError{
 			Branch: branch.Name,
-			Hint: "the user has to allow it: `/autogit:commit force` in Claude Code, " +
-				"or `autogit commit --force` in a terminal",
+			Hint: "MCP commits are disabled on this branch. The user can run `/autogit:commit force` in Claude Code, " +
+				"or `autogit commit` in a terminal",
 		}
 	}
 	return nil
@@ -275,12 +279,15 @@ func (a *App) stage(ctx context.Context, req CommitRequest, allowEmpty bool) err
 		[]ui.Option{
 			{Key: "a", Label: "everything, including untracked files (git add -A)"},
 			{Key: "t", Label: "tracked files only (git add -u)"},
+			{Key: "m", Label: "select files manually"},
 			{Key: "c", Label: "cancel"},
 		})
 	if err != nil {
 		return fmt.Errorf("%w: nothing is staged", ErrNothingToCommit)
 	}
 	switch choice {
+	case "m":
+		err = a.selectFiles(ctx)
 	case "a":
 		err = a.repo.StageAll(ctx)
 	case "t":
@@ -328,7 +335,7 @@ func indent(s string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func (a *App) generateMessage(ctx context.Context, branch git.Branch, diff git.Diff) (gen.Result, error) {
+func (a *App) generateMessage(ctx context.Context, branch git.Branch, diff git.Diff, hint string) (gen.Result, error) {
 	format := a.preset.Commit
 
 	var ticket, branchSlug string
@@ -345,6 +352,7 @@ func (a *App) generateMessage(ctx context.Context, branch git.Branch, diff git.D
 	target := subjectTarget(format.MaxSubject)
 	data := prompt.CommitData{
 		Ticket:                ticket,
+		Language:              a.cfg.Language,
 		Branch:                branch.Name,
 		Detached:              branch.Detached,
 		Files:                 diff.Files,
@@ -372,8 +380,18 @@ func (a *App) generateMessage(ctx context.Context, branch git.Branch, diff git.D
 
 	// WantBody shapes the prompt only. "a body is unnecessary here" is a
 	// heuristic, and enforcing it would burn every retry on a legitimate body.
+	if lang := strings.TrimSpace(a.cfg.Language); lang != "" {
+		system += fmt.Sprintf("\nWrite the description and body in %q. Keep prefixes, scope, tickets and identifiers unchanged.", lang)
+	}
+	if hint = strings.TrimSpace(hint); hint != "" {
+		user += fmt.Sprintf("\n\nAuthor context (use only where supported by the diff): %q", hint)
+	}
 	rules := format.CommitRules(branchSlug, scope)
-	return a.generate(ctx, gen.Request{System: system, Prompt: user, Validator: rules})
+	run := *a
+	if localized, ok := a.provider.(interface{ WithLanguage(string) gen.Provider }); ok && a.cfg.Language != "" {
+		run.provider = localized.WithLanguage(a.cfg.Language)
+	}
+	return run.generate(ctx, gen.Request{System: system, Prompt: user, Validator: rules})
 }
 
 func subjectTarget(limit int) int {
@@ -423,8 +441,9 @@ func countChangedLines(diffText string) int {
 	return n
 }
 
-func (a *App) diffOptions() git.DiffOptions {
-	d := a.cfg.Diff
+func (a *App) diffOptions() git.DiffOptions { return DiffOptions(a.cfg.Diff) }
+
+func DiffOptions(d config.Diff) git.DiffOptions {
 	return git.DiffOptions{
 		MaxBytes:         d.MaxBytes,
 		Context:          d.Context,

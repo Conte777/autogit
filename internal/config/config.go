@@ -21,11 +21,13 @@ type Config struct {
 	Schema            string                    `json:"$schema,omitempty" jsonschema:"URL of the JSON schema for this file"`
 	Provider          string                    `json:"provider,omitempty" jsonschema:"which provider answers; global config only"`
 	Preset            string                    `json:"preset,omitempty" jsonschema:"name of the commit/branch format"`
+	Language          string                    `json:"language,omitempty" jsonschema:"language for commit descriptions and bodies"`
+	Split             string                    `json:"split,omitempty" jsonschema:"CLI commit splitting: off, ask or always"`
 	Confirm           bool                      `json:"confirm" jsonschema:"ask before committing; honoured only on an interactive terminal"`
 	PreparedMessage   bool                      `json:"preparedMessage" jsonschema:"commit the message git prepared for a merge, squash merge, cherry-pick or revert instead of generating one"`
 	Attempts          int                       `json:"attempts,omitempty" jsonschema:"how many times the model may be asked to fix its output"`
 	Timeout           Duration                  `json:"timeout,omitempty" jsonschema:"budget for one generation, e.g. 90s"`
-	ProtectedBranches []string                  `json:"protectedBranches,omitempty" jsonschema:"branch name globs that require --force"`
+	ProtectedBranches []string                  `json:"protectedBranches,omitempty" jsonschema:"protected branches for MCP and the Claude Code hook"`
 	Diff              Diff                      `json:"diff"`
 	MCP               MCP                       `json:"mcp"`
 	Providers         Providers                 `json:"providers"`
@@ -56,7 +58,8 @@ type Diff struct {
 // set this would be handing an agent the right to commit on the very branches
 // the same file declares protected.
 type MCP struct {
-	AllowProtectedBranch bool `json:"allowProtectedBranch" jsonschema:"let the commit tool commit to a protected branch after the agent has asked the user, instead of refusing"`
+	Split                bool `json:"split" jsonschema:"automatically group staged files into commits"`
+	AllowProtectedBranch bool `json:"allowProtectedBranch" jsonschema:"let the commit tool commit to a protected branch with explicit user approval, instead of refusing"`
 }
 
 // Providers is the per-provider settings. API keys are deliberately absent:
@@ -71,6 +74,7 @@ type Providers struct {
 
 // HTTPProvider configures one of the API-key providers.
 type HTTPProvider struct {
+	NoAuth    bool   `json:"noAuth,omitempty" jsonschema:"omit the environment key for a keyless custom endpoint"`
 	Model     string `json:"model,omitempty"`
 	BaseURL   string `json:"baseUrl,omitempty" jsonschema:"override for self-hosted or compatible endpoints"`
 	MaxTokens int    `json:"maxTokens,omitempty"`
@@ -140,6 +144,7 @@ func Default() Config {
 		Provider:          "claude-cli",
 		Preset:            "conventional",
 		Confirm:           false,
+		Split:             "off",
 		PreparedMessage:   true,
 		Attempts:          3,
 		Timeout:           Duration(90 * time.Second),

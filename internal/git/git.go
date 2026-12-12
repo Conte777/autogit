@@ -79,8 +79,9 @@ type Options struct {
 
 // Repo is an open git working tree.
 type Repo struct {
-	root string
-	opts Options
+	root      string
+	indexFile string
+	opts      Options
 }
 
 // Open locates the working tree containing dir.
@@ -215,6 +216,9 @@ func (r *Repo) env() []string {
 	// own git does, and `git commit` under GIT_DIR=~/.dotfiles commits there.
 	// Isolating from it is a test concern — see UnsetRepoLocation.
 	env := append(os.Environ(), "LC_ALL=C", "LANG=C")
+	if r.indexFile != "" {
+		env = append(env, "GIT_INDEX_FILE="+r.indexFile)
+	}
 	if !r.opts.Interactive {
 		env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=")
 	}

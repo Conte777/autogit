@@ -46,6 +46,9 @@ func Names() []string { return config.ProviderNames() }
 func resolve(spec config.ProviderSpec, p config.Providers, key string) (httpchat.Settings, error) {
 	section, d := *spec.HTTP(&p), spec.HTTPDefaults
 
+	if section.NoAuth {
+		key = ""
+	}
 	s := httpchat.Settings{
 		APIKey:    key,
 		Model:     section.Model,
