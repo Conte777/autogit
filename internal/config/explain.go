@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -22,7 +23,7 @@ func flatten(prefix string, obj map[string]any, visit func(string, any)) {
 	}
 }
 
-func (c *Config) trace(data []byte, source string) {
+func (c *Config) trace(data []byte, source string, repo bool) {
 	if c.origins == nil {
 		return
 	}
@@ -30,7 +31,12 @@ func (c *Config) trace(data []byte, source string) {
 	if json.Unmarshal(data, &obj) != nil {
 		return
 	}
-	flatten("", obj, func(key string, _ any) { c.SetSource(key, source) })
+	flatten("", obj, func(key string, value any) {
+		if repo && strings.EqualFold(key, "preset") && value == "" {
+			return
+		}
+		c.SetSource(key, source)
+	})
 }
 
 func (c *Config) SetSource(key, source string) {
@@ -49,43 +55,42 @@ func (c *Config) PresetNames() []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
+// Walk the resolved fields directly. JSON omitempty would hide deliberate
+// zeroes, including an empty protectedBranches list.
 func (c *Config) Settings() ([]Setting, error) {
-	data, err := json.Marshal(c)
-	if err != nil {
-		return nil, err
-	}
-	var obj map[string]any
-	if err = json.Unmarshal(data, &obj); err != nil {
-		return nil, err
-	}
-	delete(obj, "workspaces")
-	delete(obj, "$schema")
 	resolved, err := c.ResolvePreset()
 	if err != nil {
 		return nil, err
 	}
-	data, err = json.Marshal(resolved)
-	if err != nil {
-		return nil, err
-	}
-	var format map[string]any
-	if err = json.Unmarshal(data, &format); err != nil {
-		return nil, err
-	}
-	obj["presets"] = map[string]any{c.Preset: format}
 	var settings []Setting
-	flatten("", obj, func(key string, value any) {
-		source := c.origins[strings.ToLower(key)]
-		if source == "" {
-			source = "default"
+	var walk func(string, reflect.Value)
+	walk = func(prefix string, v reflect.Value) {
+		for i := range v.NumField() {
+			field := v.Type().Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if name == "" || name == "workspaces" || name == "$schema" || name == "presets" {
+				continue
+			}
+			key := prefix + name
+			value := v.Field(i)
+			if value.Kind() == reflect.Struct {
+				walk(key+".", value)
+				continue
+			}
+			source := c.origins[strings.ToLower(key)]
+			if source == "" {
+				source = "default"
+			}
+			b, _ := json.Marshal(value.Interface())
+			text := string(b)
+			if (name == "extraArgs" || name == "baseUrl") && !value.IsZero() {
+				text = "[redacted]"
+			}
+			settings = append(settings, Setting{key, text, source})
 		}
-		b, _ := json.Marshal(value)
-		text := string(b)
-		if strings.HasSuffix(key, ".extraArgs") || strings.HasSuffix(key, ".baseUrl") {
-			text = "[redacted]"
-		}
-		settings = append(settings, Setting{key, text, source})
-	})
+	}
+	walk("", reflect.ValueOf(*c))
+	walk("presets."+c.Preset+".", reflect.ValueOf(resolved))
 	slices.SortFunc(settings, func(a, b Setting) int { return strings.Compare(a.Key, b.Key) })
 	return settings, nil
 }

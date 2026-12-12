@@ -28,7 +28,7 @@ func scan(ctx context.Context, input string) error {
 		return nil
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return &config.Error{Err: fmt.Errorf("secret scan interrupted: %w", ctx.Err())}
 	}
 	if cmd.ProcessState != nil && cmd.ProcessState.ExitCode() == 42 {
 		return &config.Error{Err: errors.New("potential secret in model input; request blocked")}
@@ -37,24 +37,8 @@ func scan(ctx context.Context, input string) error {
 }
 
 func transient(err error) bool {
-	var failure *gen.ProviderError
-	if !errors.As(err, &failure) {
-		return false
-	}
-	var exhausted interface{ Retryable() bool }
-	if errors.As(err, &exhausted) && exhausted.Retryable() {
-		return true
-	}
-	if failure.Provider != "claude-cli" && failure.Provider != "codex-cli" {
-		return false
-	}
-	text := strings.ToLower(failure.Err.Error())
-	for _, reason := range []string{"rate limit", "rate_limit", "usage limit", "overloaded", "too many requests", "connection reset", "temporarily unavailable", "timed out"} {
-		if strings.Contains(text, reason) {
-			return true
-		}
-	}
-	return false
+	var failure interface{ Retryable() bool }
+	return errors.As(err, &failure) && failure.Retryable()
 }
 
 func (a *App) tryProviders(ctx context.Context, req gen.Request) (gen.Result, error) {

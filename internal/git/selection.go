@@ -2,15 +2,35 @@ package git
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 // PreviewIndex isolates staging from the user's index, including partial adds.
 func (r *Repo) PreviewIndex(ctx context.Context) (*Repo, func(), error) {
-	tree, err := r.writeTree(ctx)
+	path, err := r.run(ctx, defaultTimeout, "", "rev-parse", "--path-format=absolute", "--git-path", "index")
 	if err != nil {
 		return nil, nil, err
 	}
-	return r.temporaryIndex(ctx, tree)
+	// A tree would lose intent-to-add, skip-worktree and assume-unchanged.
+	data, err := os.ReadFile(filepath.Clean(strings.TrimSuffix(path, "\n")))
+	if errors.Is(err, os.ErrNotExist) {
+		return r.privateIndex()
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	tmp, cleanup, err := r.privateIndex()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err = os.WriteFile(tmp.indexFile, data, 0o600); err != nil { //nolint:gosec // privateIndex creates a fresh directory and a fixed filename
+		cleanup()
+		return nil, nil, err
+	}
+	return tmp, cleanup, nil
 }
 
 func (r *Repo) StageExcept(ctx context.Context, tracked bool, paths []string) error {

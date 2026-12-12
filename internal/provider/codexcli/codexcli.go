@@ -93,7 +93,7 @@ func (s *session) Send(ctx context.Context, text string) (string, error) {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("codex exited: %w: %s", waitErr, strings.TrimSpace(stderr.String()))
+		return "", proc.ProviderFailure(fmt.Errorf("codex exited: %w: %s", waitErr, strings.TrimSpace(stderr.String())))
 	}
 	answer, err := os.ReadFile(filepath.Clean(output))
 	if err != nil {

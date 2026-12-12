@@ -172,7 +172,7 @@ func applyGlobal(cfg *Config, data []byte, path string) error {
 		return configErr("%s: %v", path, err)
 	}
 	takePresetLayer(cfg, filepath.Dir(path))
-	cfg.trace(data, path)
+	cfg.trace(data, path, false)
 	cfg.sources = append(cfg.sources, path)
 	return nil
 }
@@ -227,7 +227,7 @@ func applyRepo(cfg *Config, data []byte, path string) error {
 		dir := filepath.Dir(path)
 		cfg.presetLayers = append(cfg.presetLayers, presetLayer{dir: dir, confinedTo: dir, defs: repo.Presets})
 	}
-	cfg.trace(data, path)
+	cfg.trace(data, path, true)
 	cfg.sources = append(cfg.sources, path)
 	return nil
 }

@@ -279,14 +279,12 @@ func (r *Repo) HasCommits(ctx context.Context) bool {
 
 // StageAll runs `git add -A`.
 func (r *Repo) StageAll(ctx context.Context) error {
-	_, err := r.run(ctx, defaultTimeout, "", "add", "-A", "--", ".")
-	return err
+	return r.StageExcept(ctx, false, nil)
 }
 
 // StageTracked runs `git add -u`.
 func (r *Repo) StageTracked(ctx context.Context) error {
-	_, err := r.run(ctx, defaultTimeout, "", "add", "-u", "--", ".")
-	return err
+	return r.StageExcept(ctx, true, nil)
 }
 
 // HasStaged reports whether the index differs from HEAD.

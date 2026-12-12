@@ -12,6 +12,7 @@ import (
 type Snapshot struct {
 	Branch     Branch
 	Head, Tree string
+	Operation  Operation
 }
 
 func (r *Repo) Snapshot(ctx context.Context) (Snapshot, error) {
@@ -24,7 +25,7 @@ func (r *Repo) Snapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	tree, err := r.writeTree(ctx)
-	return Snapshot{branch, strings.TrimSpace(head), tree}, err
+	return Snapshot{Branch: branch, Head: strings.TrimSpace(head), Tree: tree}, err
 }
 
 func (r *Repo) writeTree(ctx context.Context) (string, error) {
@@ -136,7 +137,7 @@ func (r *Repo) commitTree(ctx context.Context, expected Snapshot, tree, message 
 	if split && actual.Tree != expected.Tree {
 		return Result{}, &StateError{Reason: "branch, HEAD, index or Git operation changed during splitting"}
 	}
-	if actual.Branch != expected.Branch || actual.Head != expected.Head || state.Op != OpNone || state.Locked {
+	if actual.Branch != expected.Branch || actual.Head != expected.Head || state.Op != expected.Operation || state.Locked {
 		return Result{}, &StateError{Reason: "branch, HEAD or Git operation changed during generation"}
 	}
 	parents := expected.Head
@@ -162,6 +163,18 @@ func (r *Repo) commitTree(ctx context.Context, expected Snapshot, tree, message 
 }
 
 func (r *Repo) temporaryIndex(ctx context.Context, tree string) (*Repo, func(), error) {
+	tmp, cleanup, err := r.privateIndex()
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err = tmp.run(ctx, defaultTimeout, "", "read-tree", tree); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return tmp, cleanup, nil
+}
+
+func (r *Repo) privateIndex() (*Repo, func(), error) {
 	dir, err := os.MkdirTemp("", "autogit-index-")
 	if err != nil {
 		return nil, nil, err
@@ -169,9 +182,5 @@ func (r *Repo) temporaryIndex(ctx context.Context, tree string) (*Repo, func(), 
 	cleanup := func() { _ = os.RemoveAll(dir) }
 	tmp := *r
 	tmp.indexFile = filepath.Join(dir, "index")
-	if _, err = tmp.run(ctx, defaultTimeout, "", "read-tree", tree); err != nil {
-		cleanup()
-		return nil, nil, err
-	}
 	return &tmp, cleanup, nil
 }
