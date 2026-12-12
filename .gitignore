@@ -1,6 +1,7 @@
 # build output
 /autogit
 /dist/
+/.build/
 *.exe
 *.test
 *.out
