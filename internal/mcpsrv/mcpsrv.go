@@ -64,20 +64,14 @@ func New(build Builder) *Server {
 func (s *Server) Register(m *mcp.Server) {
 	mcp.AddTool(m, &mcp.Tool{
 		Name: "commit",
-		Description: "Commit the staged changes with a message generated and validated " +
-			"server-side from the diff. You do not write or pass the message.\n\n" +
-			"Use as needed to complete the user's requested task. Commits to " +
-			"unprotected branches may proceed without separate approval.\n\n" +
-			"For a protected branch, the user's explicit instruction for this change " +
-			"in this repository naming that branch (e.g. 'commit directly to main') " +
-			"already grants approval. Do not ask again. If approval is missing, " +
-			"ask them directly and wait for a yes before calling this tool. A generic " +
-			"'commit' or approval for another branch or task does not count. " +
-			"The protected set is configured per repository and may include other branches. " +
-			"When enabled, automatic splitting may create multiple commits.\n\n" +
-			"A refusal from this tool is final. Do not retry it, do not run `autogit` " +
-			"or `git commit` yourself, and do not reach around autogit by any other " +
-			"route — report the refusal to the user and let them answer it.",
+		Description: "Use this tool to commit changes for the user's task. Autogit generates and validates each message. " +
+			"Use `hint` for reasons the diff omits.\n\n" +
+			"Commit to unprotected branches without separate approval. " +
+			"For a protected branch, an explicit request like \"commit directly to main\" counts as approval " +
+			"for those changes on that branch in that repository. Do not ask again. " +
+			"If the user hasn't approved that protected branch for this change, ask the user and wait for a yes before calling this tool.\n\n" +
+			"Report each commit the tool creates. If a technical error interrupts the operation, " +
+			"check the commit history and staging area. After fixing the cause, retry only the remaining changes through this tool.",
 	}, s.commit)
 
 	mcp.AddTool(m, &mcp.Tool{
