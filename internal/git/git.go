@@ -352,10 +352,18 @@ type Result struct {
 
 // Commit writes msg through stdin and reports what git actually recorded.
 func (r *Repo) Commit(ctx context.Context, msg string) (Result, error) {
+	return r.commit(ctx, msg, false)
+}
+
+func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, error) {
 	// -F - because `-m` is not what git's own editor path does, and
 	// --cleanup=whitespace because the default strips body lines starting
 	// with '#'.
-	if _, err := r.run(ctx, r.commitTimeout(), msg, "commit", "--cleanup=whitespace", "-F", "-"); err != nil {
+	args := []string{"commit", "--cleanup=whitespace", "-F", "-"}
+	if amend {
+		args = append(args, "--amend")
+	}
+	if _, err := r.run(ctx, r.commitTimeout(), msg, args...); err != nil {
 		return Result{}, r.explainCommitFailure(ctx, err)
 	}
 	// A commit-msg hook may have rewritten the message; report what landed.

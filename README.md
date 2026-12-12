@@ -51,6 +51,13 @@ autogit commit --all          # stage everything first, including untracked
 autogit commit --tracked      # stage tracked files first
 autogit commit --hint "avoid duplicate charges on retry"
 autogit inspect               # staged files, filtered sizes and exclusions
+autogit inspect --all         # preview git add -A in a temporary index
+autogit commit --all --exclude local.env
+autogit commit --amend        # rewrite HEAD using its full change and staged edits
+autogit config explain        # effective settings with sources
+autogit init --detect --no-input  # local history report only
+autogit stats                 # summarize opt-in local generation data
+autogit completion zsh        # also bash, fish and powershell
 autogit inspect --patch       # include the diff text sent for generation
 autogit split                 # same as autogit commit --split
 autogit commit --dry-run      # print the message, commit nothing
@@ -75,6 +82,64 @@ Use `--hint` on `commit` or `commit-msg` for optional author context. For MCP
 pass `hint`. In Claude Code put it last, as in
 `/autogit:commit all --hint avoid duplicate charges on retry`.
 Every word after the flag belongs to the hint.
+
+### Selecting changes
+
+For ordinary generated commits, the model and Git use the same snapshot.
+Changes staged while the model answers stay in the real index for the next
+commit. If you unstage something during generation it still belongs to this
+snapshot and the reverse change can appear staged afterwards. Changes to the
+branch, HEAD or Git operation detected before recording stop the commit.
+Git hooks still run. Inspect the recorded commit if a hook changes its tree.
+
+Repeat `--exclude` for literal files or directories relative to the repository
+root. Even previously staged changes under those paths stay out of this commit
+and remain staged. `--amend` replaces the current commit, including when only
+the message needs changing. Generation compares the proposed tree to the
+first parent (the empty tree for a root commit). Rewriting a published commit
+changes its ID. Both options select a single commit and reject explicit
+splitting and in-progress Git operations.
+
+`inspect --all` and ordinary `commit --dry-run --all` stage in a temporary
+index. Use `--json` with `inspect`, `doctor` or `commit` for machine-readable
+output. Only `inspect --patch` includes the diff text. Shell completion
+suggests provider names, built-in presets and configured preset names.
+
+`init --detect` analyzes up to 200 local non-merge subjects and reports
+format counts, common scopes and the 95th percentile subject length.
+It suggests a preset when a majority matches. Language suggestions use
+Cyrillic and Latin script as rough hints for Russian and English. Review
+them in the setup wizard. With `--no-input` it only prints the report.
+
+### Optional global settings
+
+```json
+{
+  "provider": "claude-cli",
+  "fallback": ["codex-cli", "openai"],
+  "scanSecrets": true,
+  "stats": true
+}
+```
+
+All three options default to off and are accepted only in the global file,
+including workspace rules. Listing a fallback authorizes sending the same
+input to that provider, even when switching from a local model to a cloud
+endpoint. Transient HTTP failures after retries and recognized CLI errors
+such as rate limits start a fresh session in list order. The whole chain
+shares one timeout. Cancellation, validation failure and authentication
+errors do not trigger fallback. `doctor` checks the primary provider.
+
+`scanSecrets` requires Gitleaks with `gitleaks stdin` on PATH. It scans
+the rendered system and user prompts before generation, in an isolated
+directory with default rules. Findings or scanner failures block generation.
+Files omitted from the prompt are outside this check. Keep commit hooks for
+checking the actual repository content.
+
+`stats` appends the provider name, elapsed time, rejected candidate count and
+success flag per generation to `autogit/stats.jsonl` under the OS user cache
+directory. It stores no prompts, file paths or messages. Cache writes are
+best effort. Remove the file to reset statistics.
 
 ### Splitting commits
 

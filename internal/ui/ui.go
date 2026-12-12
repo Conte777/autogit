@@ -5,6 +5,7 @@ package ui
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -168,3 +169,5 @@ func (u *UI) Text(question, fallback string) (string, error) {
 	}
 	return fallback, nil
 }
+
+func (u *UI) JSON(value any) error { return json.NewEncoder(u.out).Encode(value) }

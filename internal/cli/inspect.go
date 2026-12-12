@@ -13,20 +13,22 @@ import (
 )
 
 func inspectCmd(g *globals, out *ui.UI) *cobra.Command {
-	var patch bool
+	var patch, all, asJSON bool
 	cmd := &cobra.Command{
 		Use:   "inspect",
 		Short: "Show staged files and diff limits without contacting the provider",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return inspect(cmd.Context(), g, out, patch)
+			return inspect(cmd.Context(), g, out, patch, all, asJSON)
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "preview staging all changes in an isolated index")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print a JSON report")
 	cmd.Flags().BoolVar(&patch, "patch", false, "print the filtered, budgeted diff text")
 	return cmd
 }
 
-func inspect(ctx context.Context, g *globals, out *ui.UI, patch bool) error {
+func inspect(ctx context.Context, g *globals, out *ui.UI, patch, all, asJSON bool) error {
 	repo, err := openRepo(ctx, g.repo, ui.Noop{})
 	if err != nil {
 		return err
@@ -36,9 +38,18 @@ func inspect(ctx context.Context, g *globals, out *ui.UI, patch bool) error {
 		return err
 	}
 	applyFlags(cfg, g)
-	reportBranch(ctx, out, repo)
-	out.Print("provider     %s (model %s)", cfg.Provider, cfg.Model())
-	out.Print("preset       %s", cfg.Preset)
+	report := map[string]any{"provider": cfg.Provider, "model": cfg.Model(), "preset": cfg.Preset, "files": []string{}}
+	if asJSON {
+		branch, branchErr := repo.Current(ctx)
+		if branchErr != nil {
+			return branchErr
+		}
+		report["branch"] = branch.Name
+	} else {
+		reportBranch(ctx, diagnostics{terminal: out}, repo)
+		out.Print("provider     %s (model %s)", cfg.Provider, cfg.Model())
+		out.Print("preset       %s", cfg.Preset)
+	}
 	state, err := repo.State(ctx)
 	if err != nil {
 		return err
@@ -49,6 +60,10 @@ func inspect(ctx context.Context, g *globals, out *ui.UI, patch bool) error {
 			return readErr
 		}
 		if msg != "" {
+			if asJSON {
+				report["prepared"] = state.Op
+				return out.JSON(report)
+			}
 			out.Print("Git has already prepared the message. No diff will be sent to the model.")
 			return nil
 		}
@@ -65,18 +80,44 @@ func inspect(ctx context.Context, g *globals, out *ui.UI, patch bool) error {
 			out.Warn("Untracked %q would be staged by --all", file.Path)
 		}
 	}
+	if all {
+		tmp, cleanup, copyErr := repo.PreviewIndex(ctx)
+		if copyErr != nil {
+			return copyErr
+		}
+		defer cleanup()
+		if err = tmp.StageAll(ctx); err != nil {
+			return err
+		}
+		repo = tmp
+	}
 	opts := app.DiffOptions(cfg.Diff)
 	diff, err := repo.StagedDiff(ctx, opts)
 	if err != nil {
 		return err
 	}
 	if diff.Empty() {
+		if asJSON {
+			return out.JSON(report)
+		}
 		out.Print("No staged files. Stage changes to inspect the commit diff.")
 		return nil
 	}
 	files, err := repo.IncludedFiles(ctx, opts)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		report["files"] = diff.Files
+		report["included"] = files
+		report["truncated"] = diff.Truncated
+		report["readBytes"] = diff.ReadBytes
+		report["readLimitReached"] = diff.ReadLimitReached
+		report["generationBytes"] = len(diff.Text)
+		if patch {
+			report["patch"] = diff.Text
+		}
+		return out.JSON(report)
 	}
 	included := map[string]bool{}
 	for _, file := range files {

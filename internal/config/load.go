@@ -25,6 +25,7 @@ func configErr(format string, a ...any) error { return &Error{fmt.Errorf(format,
 
 // Options selects where Load looks.
 type Options struct {
+	Explain bool
 	// RepoRoot is the working tree; "" skips the repository layer.
 	RepoRoot string
 	// GlobalPath overrides $AUTOGIT_CONFIG and the XDG default.
@@ -40,6 +41,9 @@ func Load(opts Options) (*Config, error) {
 	}
 	cfg := Default()
 	cfg.env = opts.Env
+	if opts.Explain {
+		cfg.origins = map[string]string{}
+	}
 
 	globalPath := opts.GlobalConfigPath()
 	if data, ok, err := readIfExists(globalPath); err != nil {
@@ -65,6 +69,13 @@ func Load(opts Options) (*Config, error) {
 
 	if err := applyEnv(&cfg, opts.Env); err != nil {
 		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, name := range cfg.Fallback {
+		if _, ok := LookupProvider(name); !ok || seen[name] {
+			return nil, configErr("unknown or duplicate fallback provider %q", name)
+		}
+		seen[name] = true
 	}
 	switch cfg.Split {
 	case "off", "ask", "always":
@@ -161,6 +172,7 @@ func applyGlobal(cfg *Config, data []byte, path string) error {
 		return configErr("%s: %v", path, err)
 	}
 	takePresetLayer(cfg, filepath.Dir(path))
+	cfg.trace(data, path)
 	cfg.sources = append(cfg.sources, path)
 	return nil
 }
@@ -215,6 +227,7 @@ func applyRepo(cfg *Config, data []byte, path string) error {
 		dir := filepath.Dir(path)
 		cfg.presetLayers = append(cfg.presetLayers, presetLayer{dir: dir, confinedTo: dir, defs: repo.Presets})
 	}
+	cfg.trace(data, path)
 	cfg.sources = append(cfg.sources, path)
 	return nil
 }
@@ -291,12 +304,15 @@ func takePresetLayer(cfg *Config, dir string) {
 
 func applyEnv(cfg *Config, env func(string) (string, bool)) error {
 	if v, ok := env("AUTOGIT_PROVIDER"); ok && v != "" {
+		cfg.SetSource("provider", "AUTOGIT_PROVIDER")
 		cfg.Provider = v
 	}
 	if v, ok := env("AUTOGIT_PRESET"); ok && v != "" {
+		cfg.SetSource("preset", "AUTOGIT_PRESET")
 		cfg.Preset = v
 	}
 	if v, ok := env("AUTOGIT_ATTEMPTS"); ok && v != "" {
+		cfg.SetSource("attempts", "AUTOGIT_ATTEMPTS")
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
 			return configErr("AUTOGIT_ATTEMPTS must be a positive integer (got %q)", v)
@@ -304,6 +320,7 @@ func applyEnv(cfg *Config, env func(string) (string, bool)) error {
 		cfg.Attempts = n
 	}
 	if v, ok := env("AUTOGIT_TIMEOUT"); ok && v != "" {
+		cfg.SetSource("timeout", "AUTOGIT_TIMEOUT")
 		d, err := time.ParseDuration(v)
 		if err != nil {
 			return configErr("AUTOGIT_TIMEOUT must be a duration like 90s (got %q)", v)
@@ -311,6 +328,7 @@ func applyEnv(cfg *Config, env func(string) (string, bool)) error {
 		cfg.Timeout = Duration(d)
 	}
 	if v, ok := env("AUTOGIT_CONFIRM"); ok && v != "" {
+		cfg.SetSource("confirm", "AUTOGIT_CONFIRM")
 		b, err := strconv.ParseBool(v)
 		if err != nil {
 			return configErr("AUTOGIT_CONFIRM must be true or false (got %q)", v)
@@ -318,6 +336,7 @@ func applyEnv(cfg *Config, env func(string) (string, bool)) error {
 		cfg.Confirm = b
 	}
 	if v, ok := env("AUTOGIT_PREPARED_MESSAGE"); ok && v != "" {
+		cfg.SetSource("preparedMessage", "AUTOGIT_PREPARED_MESSAGE")
 		b, err := strconv.ParseBool(v)
 		if err != nil {
 			return configErr("AUTOGIT_PREPARED_MESSAGE must be true or false (got %q)", v)
@@ -327,6 +346,7 @@ func applyEnv(cfg *Config, env func(string) (string, bool)) error {
 	// Scoped to the selected provider: a bare model name applied globally would
 	// pair an OpenAI model with an Anthropic endpoint.
 	if v, ok := env("AUTOGIT_MODEL"); ok && v != "" {
+		cfg.SetSource("providers."+cfg.Provider+".model", "AUTOGIT_MODEL")
 		cfg.SetModel(v)
 	}
 	return nil

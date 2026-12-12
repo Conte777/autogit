@@ -120,8 +120,14 @@ func (s *session) post(ctx context.Context) ([]byte, error) {
 			return nil, err
 		}
 	}
-	return nil, lastErr
+	return nil, &exhausted{lastErr}
 }
+
+// exhausted marks a transient transport failure after all local retries.
+type exhausted struct{ error }
+
+func (*exhausted) Retryable() bool { return true }
+func (e *exhausted) Unwrap() error { return e.error }
 
 func do(client *http.Client, req *http.Request) (body []byte, retryable bool, err error) {
 	resp, err := client.Do(req)

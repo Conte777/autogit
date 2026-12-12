@@ -1,6 +1,32 @@
 {
   "type": "object",
   "properties": {
+    "fallback": {
+      "type": [
+        "null",
+        "array"
+      ],
+      "items": {
+        "type": "string",
+        "enum": [
+          "anthropic",
+          "claude-cli",
+          "codex-cli",
+          "gemini",
+          "openai"
+        ]
+      },
+      "description": "ordered backup providers for transient errors; global only",
+      "uniqueItems": true
+    },
+    "scanSecrets": {
+      "type": "boolean",
+      "description": "require Gitleaks before generation; global only"
+    },
+    "stats": {
+      "type": "boolean",
+      "description": "record anonymous local generation counters; global only"
+    },
     "$schema": {
       "type": "string",
       "description": "URL of the JSON schema for this file"
@@ -352,6 +378,32 @@
       "items": {
         "type": "object",
         "properties": {
+          "fallback": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "claude-cli",
+                "codex-cli",
+                "gemini",
+                "openai"
+              ]
+            },
+            "description": "ordered backup providers for transient errors; global only",
+            "uniqueItems": true
+          },
+          "scanSecrets": {
+            "type": "boolean",
+            "description": "require Gitleaks before generation; global only"
+          },
+          "stats": {
+            "type": "boolean",
+            "description": "record anonymous local generation counters; global only"
+          },
           "$schema": {
             "type": "string",
             "description": "URL of the JSON schema for this file"

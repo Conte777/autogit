@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// Snapshot pins both ends of a staged diff while the model plans a series.
+// Snapshot pins both ends of the diff while the model generates messages.
 type Snapshot struct {
 	Branch     Branch
 	Head, Tree string
@@ -112,6 +112,14 @@ func (r *Repo) PlanParts(ctx context.Context, s Snapshot, groups [][]string, opt
 }
 
 func (r *Repo) CommitPart(ctx context.Context, expected Snapshot, tree, message string) (Result, error) {
+	return r.commitTree(ctx, expected, tree, message, false, true)
+}
+
+func (r *Repo) CommitSnapshot(ctx context.Context, s Snapshot, message string, amend bool) (Result, error) {
+	return r.commitTree(ctx, s, s.Tree, message, amend, false)
+}
+
+func (r *Repo) commitTree(ctx context.Context, expected Snapshot, tree, message string, amend, split bool) (Result, error) {
 	tmp, cleanup, err := r.temporaryIndex(ctx, tree)
 	if err != nil {
 		return Result{}, err
@@ -125,10 +133,21 @@ func (r *Repo) CommitPart(ctx context.Context, expected Snapshot, tree, message 
 	if err != nil {
 		return Result{}, err
 	}
-	if actual != expected || state.Op != OpNone || state.Locked {
+	if split && actual.Tree != expected.Tree {
 		return Result{}, &StateError{Reason: "branch, HEAD, index or Git operation changed during splitting"}
 	}
-	result, err := tmp.Commit(ctx, message)
+	if actual.Branch != expected.Branch || actual.Head != expected.Head || state.Op != OpNone || state.Locked {
+		return Result{}, &StateError{Reason: "branch, HEAD or Git operation changed during generation"}
+	}
+	parents := expected.Head
+	if amend {
+		raw, readErr := r.run(ctx, defaultTimeout, "", "log", "-1", "--format=%P", expected.Head)
+		if readErr != nil {
+			return Result{}, readErr
+		}
+		parents = strings.TrimSpace(raw)
+	}
+	result, err := tmp.commit(ctx, message, amend)
 	if err != nil {
 		return Result{}, err
 	}
@@ -136,7 +155,7 @@ func (r *Repo) CommitPart(ctx context.Context, expected Snapshot, tree, message 
 	if err != nil {
 		return result, err
 	}
-	if strings.TrimSpace(recorded) != strings.TrimSpace(tree+" "+expected.Head) {
+	if strings.TrimSpace(recorded) != strings.TrimSpace(tree+" "+parents) {
 		return result, &StateError{Reason: "commit tree or parent changed; inspect git log and git status"}
 	}
 	return result, nil
