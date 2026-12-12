@@ -1,0 +1,11 @@
+{
+  "name": "autogit",
+  "plugins": [
+    {
+      "name": "autogit",
+      "source": { "source": "local", "path": "./plugins/autogit-codex" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Development"
+    }
+  ]
+}

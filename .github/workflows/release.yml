@@ -23,11 +23,13 @@ jobs:
       - name: Plugin version matches the tag
         run: |
           want="${GITHUB_REF_NAME#v}"
-          got="$(jq -r .version plugins/autogit/.claude-plugin/plugin.json)"
-          if [ "$got" != "$want" ]; then
-            echo "::error::plugin.json says $got, the tag says $want. Bump plugins/autogit/.claude-plugin/plugin.json and re-tag."
-            exit 1
-          fi
+          for manifest in plugins/autogit/.claude-plugin/plugin.json plugins/autogit-codex/.codex-plugin/plugin.json; do
+            got="$(jq -r .version "$manifest")"
+            if [ "$got" != "$want" ]; then
+              echo "::error::$manifest says $got, the tag says $want. Bump both manifests and re-tag."
+              exit 1
+            fi
+          done
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26"

@@ -16,9 +16,8 @@ your own API key is a one-line config change, not a rewrite.
   `claude` binary), `codex-cli` (your ChatGPT subscription, via the installed
   Codex CLI), `anthropic`, `openai` (also Ollama and LM Studio through
   `baseUrl`), `gemini`.
-- **Three surfaces**: the CLI, an MCP server for agents, and a Claude Code
-  `UserPromptSubmit` hook. The Claude Code plugin carries the hook, the slash
-  commands and the MCP server, so there is nothing to wire by hand.
+- **CLI and agent integrations**: the Claude Code and Codex plugins start
+  the local MCP server and register a `UserPromptSubmit` hook.
 - **Two built-in presets**: full Conventional Commits, and a single-line
   `TICKET: description` dialect. Eject either one and edit the prompts.
 
@@ -309,6 +308,29 @@ perfectly good commit.
 
 ## Agents
 
+### Codex
+
+Install the `autogit` binary on your PATH, then run these commands in a terminal.
+
+```sh
+codex plugin marketplace add Conte777/autogit
+codex plugin add autogit@autogit
+```
+
+Start a new Codex session. Use `$autogit:commit-msg` to preview a message for
+staged changes, `$autogit:commit` to commit, or `$autogit:branch` to create and
+switch to a branch. These skills guide the model through the `commit` and
+`branch` MCP tools. You can also ask Codex in plain language.
+
+The optional `autogit hook` handles matching slash commands such as
+`/autogit:commit-msg` directly when the client forwards them to
+`UserPromptSubmit`. Review the hook in `/hooks` before trusting it.
+
+Run `codex plugin list -m autogit` and `codex mcp list` to check the installation.
+Remove any duplicate manual registration of the same MCP server or hook.
+The plugin uses your usual autogit configuration. Choosing the `codex-cli`
+provider is optional.
+
 ### Claude Code
 
 The plugin is the whole wiring. If you ever ran `autogit install claude-code`,
@@ -332,7 +354,7 @@ first approval of a tool is yours to give.
 
 The version in `plugins/autogit/.claude-plugin/plugin.json` is the release's: it
 always equals the tag, whether or not a command, a hook or the MCP wiring moved,
-and both CI and the release workflow refuse a mismatch. Marketplace and binary
+and the release workflow checks both plugin versions before publishing. Marketplace and binary
 are still installed and updated separately — `/plugin` and `brew upgrade` — so
 the shared number tells you which release a plugin was cut from, not that the
 two are in step on your machine.
