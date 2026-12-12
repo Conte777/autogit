@@ -74,6 +74,7 @@ type Providers struct {
 
 // HTTPProvider configures one of the API-key providers.
 type HTTPProvider struct {
+	NoAuth    bool   `json:"noAuth,omitempty" jsonschema:"omit the environment key for a keyless custom endpoint"`
 	Model     string `json:"model,omitempty"`
 	BaseURL   string `json:"baseUrl,omitempty" jsonschema:"override for self-hosted or compatible endpoints"`
 	MaxTokens int    `json:"maxTokens,omitempty"`

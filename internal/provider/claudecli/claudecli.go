@@ -42,6 +42,11 @@ type Provider struct {
 	Thinking bool
 }
 
+func (p Provider) WithLanguage(language string) gen.Provider {
+	p.Language = language
+	return &p
+}
+
 func (p *Provider) Name() string { return "claude-cli" }
 
 func (p *Provider) binary() string {

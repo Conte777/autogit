@@ -36,7 +36,7 @@ Run `autogit init` to choose a provider, preset, confirmation preference
 and commit language. It detects installed CLIs and key availability, offers
 a test ping, and creates a new global file without overwriting an existing one.
 For a local model, choose Ollama or LM Studio and enter its installed model name.
-The OpenAI-compatible adapter uses any configured OpenAI or fallback key.
+Local setup saves `noAuth: true` so the adapter omits cloud API keys.
 
 Check that it can reach a model:
 

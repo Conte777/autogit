@@ -14,9 +14,14 @@ import (
 
 func inspectCmd(g *globals, out *ui.UI) *cobra.Command {
 	var patch bool
-	cmd := &cobra.Command{Use: "inspect", Short: "Show staged files and diff limits without contacting the provider", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		return inspect(cmd.Context(), g, out, patch)
-	}}
+	cmd := &cobra.Command{
+		Use:   "inspect",
+		Short: "Show staged files and diff limits without contacting the provider",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return inspect(cmd.Context(), g, out, patch)
+		},
+	}
 	cmd.Flags().BoolVar(&patch, "patch", false, "print the filtered, budgeted diff text")
 	return cmd
 }
@@ -34,7 +39,23 @@ func inspect(ctx context.Context, g *globals, out *ui.UI, patch bool) error {
 	reportBranch(ctx, out, repo)
 	out.Print("provider     %s (model %s)", cfg.Provider, cfg.Model())
 	out.Print("preset       %s", cfg.Preset)
-	reportState(ctx, out, repo, cfg.PreparedMessage)
+	state, err := repo.State(ctx)
+	if err != nil {
+		return err
+	}
+	if cfg.PreparedMessage && state.HasPreparedMessage() {
+		msg, readErr := repo.PreparedMessage(ctx, state.Op)
+		if readErr != nil {
+			return readErr
+		}
+		if msg != "" {
+			out.Print("Git has already prepared the message. No diff will be sent to the model.")
+			return nil
+		}
+	}
+	if blocked := state.Blocked(); blocked != nil {
+		return blocked
+	}
 	changes, err := repo.Changes(ctx)
 	if err != nil {
 		return err

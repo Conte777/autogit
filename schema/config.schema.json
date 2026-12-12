@@ -107,6 +107,10 @@
         "anthropic": {
           "type": "object",
           "properties": {
+            "noAuth": {
+              "type": "boolean",
+              "description": "omit the environment key for a keyless custom endpoint"
+            },
             "model": {
               "type": "string"
             },
@@ -161,6 +165,10 @@
         "openai": {
           "type": "object",
           "properties": {
+            "noAuth": {
+              "type": "boolean",
+              "description": "omit the environment key for a keyless custom endpoint"
+            },
             "model": {
               "type": "string"
             },
@@ -177,6 +185,10 @@
         "gemini": {
           "type": "object",
           "properties": {
+            "noAuth": {
+              "type": "boolean",
+              "description": "omit the environment key for a keyless custom endpoint"
+            },
             "model": {
               "type": "string"
             },
@@ -446,6 +458,10 @@
               "anthropic": {
                 "type": "object",
                 "properties": {
+                  "noAuth": {
+                    "type": "boolean",
+                    "description": "omit the environment key for a keyless custom endpoint"
+                  },
                   "model": {
                     "type": "string"
                   },
@@ -500,6 +516,10 @@
               "openai": {
                 "type": "object",
                 "properties": {
+                  "noAuth": {
+                    "type": "boolean",
+                    "description": "omit the environment key for a keyless custom endpoint"
+                  },
                   "model": {
                     "type": "string"
                   },
@@ -516,6 +536,10 @@
               "gemini": {
                 "type": "object",
                 "properties": {
+                  "noAuth": {
+                    "type": "boolean",
+                    "description": "omit the environment key for a keyless custom endpoint"
+                  },
                   "model": {
                     "type": "string"
                   },

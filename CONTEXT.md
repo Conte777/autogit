@@ -129,7 +129,7 @@ _Avoid_: patch, changeset
 
 **Stage mode**:
 What the user asked to be put in the index before generating — only what is
-already staged, everything, or tracked files.
+already staged, everything, tracked files or a manual selection at the terminal.
 _Avoid_: add mode, staging strategy
 
 **Protected branch**:
@@ -165,10 +165,10 @@ _Avoid_: project config, local config
 
 **Surface**:
 The way a request reaches generation — the CLI, the MCP server, or the Claude
-Code hook. What it carries into `app` is the ways of reaching the user: the
-**prompter**, a **Progress** report, and whether the caller is an agent that was
-told to ask the user itself. Nothing else about it crosses. What that permits is
-`app`'s to decide, not the surface's. `doctor` is a command, not a surface.
+Code hook. A commit request distinguishes a direct CLI invocation from an
+agent assertion and a hook command. The CLI supplies a warning channel for
+truncated diffs alongside the **prompter** and **Progress** report. The app
+applies branch protection and splitting rules for each surface.
 _Avoid_: entry point, frontend, interface
 
 **Prompter**:

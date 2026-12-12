@@ -387,7 +387,11 @@ func (a *App) generateMessage(ctx context.Context, branch git.Branch, diff git.D
 		user += fmt.Sprintf("\n\nAuthor context (use only where supported by the diff): %q", hint)
 	}
 	rules := format.CommitRules(branchSlug, scope)
-	return a.generate(ctx, gen.Request{System: system, Prompt: user, Validator: rules})
+	run := *a
+	if localized, ok := a.provider.(interface{ WithLanguage(string) gen.Provider }); ok && a.cfg.Language != "" {
+		run.provider = localized.WithLanguage(a.cfg.Language)
+	}
+	return run.generate(ctx, gen.Request{System: system, Prompt: user, Validator: rules})
 }
 
 func subjectTarget(limit int) int {

@@ -18,12 +18,17 @@ import (
 )
 
 func initCmd(g *globals, out *ui.UI) *cobra.Command {
-	return &cobra.Command{Use: "init", Short: "Set up a new global configuration interactively", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		if !prompterFor(g, out).Interactive() {
-			return &usageError{errors.New("init requires an interactive terminal")}
-		}
-		return runInit(cmd.Context(), g, out)
-	}}
+	return &cobra.Command{
+		Use:   "init",
+		Short: "Set up a new global configuration interactively",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !prompterFor(g, out).Interactive() {
+				return &usageError{errors.New("init requires an interactive terminal")}
+			}
+			return runInit(cmd.Context(), g, out)
+		},
+	}
 }
 
 func runInit(ctx context.Context, g *globals, out *ui.UI) error {
@@ -69,6 +74,7 @@ func runInit(ctx context.Context, g *globals, out *ui.UI) error {
 	if choice == "l" {
 		cfg.Provider = "openai"
 		local := &cfg.Providers.OpenAI
+		local.NoAuth = true
 		server, chooseErr := out.Choose("Local server", []ui.Option{{Key: "o", Label: "Ollama"}, {Key: "l", Label: "LM Studio"}})
 		if chooseErr != nil {
 			return chooseErr
@@ -115,16 +121,16 @@ func runInit(ctx context.Context, g *globals, out *ui.UI) error {
 		return err
 	}
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return &config.Error{Err: err}
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // user-selected global config
 	if err != nil {
-		return err
+		return &config.Error{Err: err}
 	}
 	_, err = f.Write(append(data, '\n'))
 	closeErr := f.Close()
 	if err = errors.Join(err, closeErr); err != nil {
-		return err
+		return &config.Error{Err: err}
 	}
 	out.Print("Saved %s", path)
 	if check {

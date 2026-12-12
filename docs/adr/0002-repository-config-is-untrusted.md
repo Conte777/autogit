@@ -2,7 +2,7 @@
 
 `.autogit.json` arrives with a clone, so autogit treats it as input from a
 stranger: it may set only `preset`, `presets.*`, `protectedBranches`, `confirm`,
-`preparedMessage`, `diff.maxBytes` and `diff.context`. `provider` and
+`language`, `preparedMessage`, `diff.maxBytes` and `diff.context`. `provider` and
 `providers.*` stay global-only because
 `providers.claude-cli.binary` from someone else's repository would be arbitrary
 code execution on the first commit, and `baseUrl` would quietly redirect the
@@ -28,6 +28,11 @@ diff that says it is short: truncation prints the stat and a note into the very
 text the model reads. `maxBytes` is accepted only downwards, within the budget
 already in effect, because raising it is not a smaller diff but a read large
 enough to exhaust memory before anything is generated.
+
+`language` shapes commit prose, like a preset prompt. Claude receives it as
+one JSON-encoded string under a fixed key for message generation. It cannot
+add settings, flags or a settings file. Split defaults remain global because
+they control how many commits a command can create.
 
 ## Consequences
 

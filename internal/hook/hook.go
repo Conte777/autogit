@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Conte777/autogit/internal/gen"
 )
@@ -132,7 +133,7 @@ func Parse(prompt string) (Command, bool) {
 	}
 
 	for rest != "" {
-		end := strings.IndexAny(rest, " \t\r\n")
+		end := strings.IndexFunc(rest, unicode.IsSpace)
 		if end < 0 {
 			end = len(rest)
 		}

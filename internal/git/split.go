@@ -73,17 +73,12 @@ type Part struct {
 // PlanParts builds the cumulative trees from staged blobs only. The real index
 // stays at the final tree, so a stopped series leaves the remainder staged.
 func (r *Repo) PlanParts(ctx context.Context, s Snapshot, groups [][]string, opts DiffOptions) ([]Part, error) {
-	dir, err := os.MkdirTemp("", "autogit-index-")
+	base := s.base()
+	tmp, cleanup, err := r.temporaryIndex(ctx, base)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	tmp := *r
-	tmp.indexFile = filepath.Join(dir, "index")
-	base := s.base()
-	if _, err = tmp.run(ctx, defaultTimeout, "", "read-tree", base); err != nil {
-		return nil, err
-	}
+	defer cleanup()
 	var parts []Part
 	for _, paths := range groups {
 		input := strings.Join(paths, "\x00") + "\x00"
@@ -117,16 +112,11 @@ func (r *Repo) PlanParts(ctx context.Context, s Snapshot, groups [][]string, opt
 }
 
 func (r *Repo) CommitPart(ctx context.Context, expected Snapshot, tree, message string) (Result, error) {
-	dir, err := os.MkdirTemp("", "autogit-commit-")
+	tmp, cleanup, err := r.temporaryIndex(ctx, tree)
 	if err != nil {
 		return Result{}, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	tmp := *r
-	tmp.indexFile = filepath.Join(dir, "index")
-	if _, err = tmp.run(ctx, defaultTimeout, "", "read-tree", tree); err != nil {
-		return Result{}, err
-	}
+	defer cleanup()
 	actual, err := r.Snapshot(ctx)
 	if err != nil {
 		return Result{}, err
@@ -150,4 +140,19 @@ func (r *Repo) CommitPart(ctx context.Context, expected Snapshot, tree, message 
 		return result, &StateError{Reason: "commit tree or parent changed; inspect git log and git status"}
 	}
 	return result, nil
+}
+
+func (r *Repo) temporaryIndex(ctx context.Context, tree string) (*Repo, func(), error) {
+	dir, err := os.MkdirTemp("", "autogit-index-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	tmp := *r
+	tmp.indexFile = filepath.Join(dir, "index")
+	if _, err = tmp.run(ctx, defaultTimeout, "", "read-tree", tree); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return &tmp, cleanup, nil
 }

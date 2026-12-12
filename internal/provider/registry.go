@@ -46,6 +46,9 @@ func Names() []string { return config.ProviderNames() }
 func resolve(spec config.ProviderSpec, p config.Providers, key string) (httpchat.Settings, error) {
 	section, d := *spec.HTTP(&p), spec.HTTPDefaults
 
+	if section.NoAuth {
+		key = ""
+	}
 	s := httpchat.Settings{
 		APIKey:    key,
 		Model:     section.Model,
@@ -75,11 +78,7 @@ func Build(cfg *config.Config, env func(string) (string, bool), client *http.Cli
 	}
 
 	if build, wired := subprocesses[spec.Name]; wired {
-		p := build(cfg.Providers)
-		if claude, ok := p.(*claudecli.Provider); ok {
-			claude.Language = cfg.Language
-		}
-		return p, nil
+		return build(cfg.Providers), nil
 	}
 
 	dialect, wired := dialects[spec.Name]

@@ -112,6 +112,9 @@ func (a *App) splitCommit(ctx context.Context, branch git.Branch, snapshot git.S
 		if landed.Hash != "" {
 			result.Parts = append(result.Parts, CommitResult{Hash: landed.Hash, ShortHash: landed.ShortHash, Message: landed.Message})
 			snapshot.Head = landed.Hash
+			if snapshot.Branch.Detached {
+				snapshot.Branch.Name = landed.ShortHash
+			}
 		}
 		if commitErr != nil {
 			recorded := ""
