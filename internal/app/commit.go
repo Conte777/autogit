@@ -52,11 +52,13 @@ func ParseStageMode(s string) StageMode {
 
 // CommitRequest is one commit or commit-msg run.
 type CommitRequest struct {
-	Stage StageMode
-	CLI   bool
-	Hint  string
-	Split *bool
-	Warn  func(string, ...any)
+	Amend   bool
+	Exclude []string
+	Stage   StageMode
+	CLI     bool
+	Hint    string
+	Split   *bool
+	Warn    func(string, ...any)
 	// Force permits a protected branch. Only a human can set it.
 	Force bool
 	// Agent says the caller is an agent that was told, by the tool's own
@@ -89,6 +91,15 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 	if err != nil {
 		return CommitResult{}, err
 	}
+	if st.Op != git.OpNone && (req.Amend || len(req.Exclude) > 0) {
+		return CommitResult{}, &git.StateError{Reason: "cannot amend or exclude paths during a Git operation"}
+	}
+	if req.Amend && !a.repo.HasCommits(ctx) {
+		if ctx.Err() != nil {
+			return CommitResult{}, ctx.Err()
+		}
+		return CommitResult{}, &git.StateError{Reason: "no commit to amend"}
+	}
 	prepared, op := a.preparedMessage(ctx, st)
 	if op == git.OpNone {
 		if blocked := st.Blocked(); blocked != nil {
@@ -115,26 +126,49 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 			return CommitResult{}, protErr
 		}
 	}
+	if req.Preview {
+		tmp, cleanup, copyErr := a.repo.PreviewIndex(ctx)
+		if copyErr != nil {
+			return CommitResult{}, copyErr
+		}
+		defer cleanup()
+		preview := *a
+		preview.repo = tmp
+		a = &preview
+	}
 	// `git merge -s ours` records a commit with no diff at all, and refusing it
 	// would leave the merge half-finished with no way out through autogit.
-	if stageErr := a.stage(ctx, req, op == git.OpMerge); stageErr != nil {
+	if stageErr := a.stage(ctx, req, op == git.OpMerge || req.Amend); stageErr != nil {
 		return CommitResult{}, stageErr
 	}
 
+	var snapshot git.Snapshot
 	out := CommitResult{Preview: req.Preview, Prepared: op}
 	if op != git.OpNone {
 		out.Message = prepared
 	} else {
 		var diff git.Diff
-		var snapshot git.Snapshot
-		if !req.Preview && st.Op == git.OpNone && a.splitEnabled(req) {
-			snapshot, err = a.repo.Snapshot(ctx)
+		snapshot, err = a.repo.Snapshot(ctx)
+		snapshot.Operation = st.Op
+		if err != nil {
+			return CommitResult{}, err
+		}
+		if snapshot.Branch != branch {
+			return CommitResult{}, &git.StateError{Reason: "branch changed during staging"}
+		}
+		if len(req.Exclude) > 0 {
+			snapshot, err = a.repo.Exclude(ctx, snapshot, req.Exclude)
 			if err != nil {
 				return CommitResult{}, err
 			}
-			diff, err = a.repo.SnapshotDiff(ctx, snapshot, a.diffOptions())
+		}
+		if req.Amend && snapshot.Head == "" {
+			return CommitResult{}, &git.StateError{Reason: "no commit to amend"}
+		}
+		if req.Amend {
+			diff, err = a.repo.AmendDiff(ctx, snapshot, a.diffOptions())
 		} else {
-			diff, err = a.repo.StagedDiff(ctx, a.diffOptions())
+			diff, err = a.repo.SnapshotDiff(ctx, snapshot, a.diffOptions())
 		}
 		if err != nil {
 			return CommitResult{}, err
@@ -145,7 +179,7 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 		if diff.Truncated && req.Warn != nil {
 			req.Warn("Diff truncated. The file list is complete.")
 		}
-		if snapshot.Tree != "" && len(diff.Files) > 1 {
+		if !req.Preview && !req.Amend && len(req.Exclude) == 0 && st.Op == git.OpNone && a.splitEnabled(req) && len(diff.Files) > 1 {
 			split, splitErr := a.confirmSplit(req)
 			if splitErr != nil {
 				return CommitResult{}, splitErr
@@ -168,7 +202,12 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 		return CommitResult{}, confirmErr
 	}
 
-	landed, err := a.repo.Commit(ctx, out.Message)
+	var landed git.Result
+	if snapshot.Tree != "" {
+		landed, err = a.repo.CommitSnapshot(ctx, snapshot, out.Message, req.Amend)
+	} else {
+		landed, err = a.repo.Commit(ctx, out.Message)
+	}
 	if err != nil {
 		return CommitResult{}, err
 	}
@@ -239,12 +278,8 @@ func (a *App) checkProtected(branch git.Branch, req CommitRequest) error {
 // the user should have typed.
 func (a *App) stage(ctx context.Context, req CommitRequest, allowEmpty bool) error {
 	switch req.Stage {
-	case StageAll:
-		if err := a.repo.StageAll(ctx); err != nil {
-			return err
-		}
-	case StageTracked:
-		if err := a.repo.StageTracked(ctx); err != nil {
+	case StageAll, StageTracked:
+		if err := a.repo.StageExcept(ctx, req.Stage == StageTracked, req.Exclude); err != nil {
 			return err
 		}
 	}
@@ -288,11 +323,9 @@ func (a *App) stage(ctx context.Context, req CommitRequest, allowEmpty bool) err
 	}
 	switch choice {
 	case "m":
-		err = a.selectFiles(ctx)
-	case "a":
-		err = a.repo.StageAll(ctx)
-	case "t":
-		err = a.repo.StageTracked(ctx)
+		err = a.selectFiles(ctx, req.Exclude)
+	case "a", "t":
+		err = a.repo.StageExcept(ctx, choice == "t", req.Exclude)
 	default:
 		return ErrCanceled
 	}

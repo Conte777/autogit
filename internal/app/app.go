@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/gen"
@@ -16,6 +17,8 @@ import (
 
 // App holds everything one operation needs.
 type App struct {
+	Fallback func(string) (gen.Provider, error)
+	Record   func(provider string, elapsed time.Duration, rejected int, success bool)
 	repo     *git.Repo
 	cfg      *config.Config
 	preset   preset.Preset
@@ -91,7 +94,7 @@ func (a *App) generate(ctx context.Context, req gen.Request) (gen.Result, error)
 		req.Validator = observedValidator{req.Validator, a.observe}
 	}
 
-	result, err := gen.Generate(ctx, a.provider, req)
+	result, err := a.tryProviders(ctx, req)
 	// "context deadline exceeded" alone names neither the budget that ran out
 	// nor the setting that holds it. Only ours is ours to explain: the caller's
 	// deadline is not, and neither is a transport's own, which reports the same

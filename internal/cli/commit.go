@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
@@ -21,11 +22,12 @@ func openRepo(ctx context.Context, path string, prompter ui.Prompter) (*git.Repo
 
 func commitCmd(g *globals, out *ui.UI, splitCommand bool) *cobra.Command {
 	var (
-		all     bool
-		tracked bool
-		hint    string
-		split   = splitCommand
-		dryRun  bool
+		all                   bool
+		tracked               bool
+		hint                  string
+		split                 = splitCommand
+		dryRun, amend, asJSON bool
+		excluded              []string
 	)
 
 	cmd := &cobra.Command{
@@ -36,7 +38,17 @@ func commitCmd(g *globals, out *ui.UI, splitCommand bool) *cobra.Command {
 			if all && tracked {
 				return &usageError{errors.New("--all and --tracked are mutually exclusive")}
 			}
+			if split && (amend || len(excluded) > 0) {
+				return &usageError{errors.New("--split cannot be combined with --amend or --exclude")}
+			}
+			for i, path := range excluded {
+				if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+					return &usageError{errors.New("--exclude expects a repository-relative path")}
+				}
+				excluded[i] = filepath.ToSlash(filepath.Clean(path))
+			}
 			req := app.CommitRequest{
+				Amend: amend, Exclude: excluded,
 				Stage:   app.StageModeFor(all, tracked),
 				Hint:    hint,
 				CLI:     true,
@@ -45,7 +57,7 @@ func commitCmd(g *globals, out *ui.UI, splitCommand bool) *cobra.Command {
 			if splitCommand || cmd.Flags().Changed("split") {
 				req.Split = &split
 			}
-			return runCommit(cmd.Context(), g, out, req)
+			return runCommit(cmd.Context(), g, out, req, asJSON)
 		},
 	}
 
@@ -56,6 +68,9 @@ func commitCmd(g *globals, out *ui.UI, splitCommand bool) *cobra.Command {
 		cmd.Use = "split"
 		cmd.Short = "Group related staged files and commit each group"
 	} else {
+		cmd.Flags().BoolVar(&amend, "amend", false, "replace HEAD using its full change and staged edits")
+		cmd.Flags().StringArrayVar(&excluded, "exclude", nil, "omit a repository-relative file or directory (repeatable)")
+		cmd.Flags().BoolVar(&asJSON, "json", false, "print a JSON result")
 		cmd.Flags().BoolVar(&split, "split", false, "group related files into separate commits")
 		cmd.Flags().BoolVar(&dryRun, "dry-run", false, "print one message without splitting or committing")
 	}
@@ -75,14 +90,14 @@ func commitMsgCmd(g *globals, out *ui.UI) *cobra.Command {
 				Hint:    hint,
 				CLI:     true,
 				Preview: true,
-			})
+			}, false)
 		},
 	}
 	cmd.Flags().StringVar(&hint, "hint", "", "optional context for the commit message")
 	return cmd
 }
 
-func runCommit(ctx context.Context, g *globals, out *ui.UI, req app.CommitRequest) error {
+func runCommit(ctx context.Context, g *globals, out *ui.UI, req app.CommitRequest, asJSON bool) error {
 	a, err := build(ctx, g, prompterFor(g, out), progressFor(g, out))
 	if err != nil {
 		return err
@@ -92,6 +107,9 @@ func runCommit(ctx context.Context, g *globals, out *ui.UI, req app.CommitReques
 	result, err := a.Commit(ctx, req)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return out.JSON(result)
 	}
 	out.Print("%s", result.Summary(app.SummaryHuman))
 	// A preview keeps the note on stderr so that `autogit commit-msg > file`

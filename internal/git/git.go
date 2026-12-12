@@ -279,14 +279,12 @@ func (r *Repo) HasCommits(ctx context.Context) bool {
 
 // StageAll runs `git add -A`.
 func (r *Repo) StageAll(ctx context.Context) error {
-	_, err := r.run(ctx, defaultTimeout, "", "add", "-A", "--", ".")
-	return err
+	return r.StageExcept(ctx, false, nil)
 }
 
 // StageTracked runs `git add -u`.
 func (r *Repo) StageTracked(ctx context.Context) error {
-	_, err := r.run(ctx, defaultTimeout, "", "add", "-u", "--", ".")
-	return err
+	return r.StageExcept(ctx, true, nil)
 }
 
 // HasStaged reports whether the index differs from HEAD.
@@ -352,10 +350,18 @@ type Result struct {
 
 // Commit writes msg through stdin and reports what git actually recorded.
 func (r *Repo) Commit(ctx context.Context, msg string) (Result, error) {
+	return r.commit(ctx, msg, false)
+}
+
+func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, error) {
 	// -F - because `-m` is not what git's own editor path does, and
 	// --cleanup=whitespace because the default strips body lines starting
 	// with '#'.
-	if _, err := r.run(ctx, r.commitTimeout(), msg, "commit", "--cleanup=whitespace", "-F", "-"); err != nil {
+	args := []string{"commit", "--cleanup=whitespace", "-F", "-"}
+	if amend {
+		args = append(args, "--amend")
+	}
+	if _, err := r.run(ctx, r.commitTimeout(), msg, args...); err != nil {
 		return Result{}, r.explainCommitFailure(ctx, err)
 	}
 	// A commit-msg hook may have rewritten the message; report what landed.

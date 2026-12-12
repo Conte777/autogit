@@ -3,15 +3,25 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
+
+	"github.com/Conte777/autogit/internal/git"
 
 	"github.com/Conte777/autogit/internal/ui"
 )
 
-func (a *App) selectFiles(ctx context.Context) error {
+func (a *App) selectFiles(ctx context.Context, excluded []string) error {
 	files, err := a.repo.Changes(ctx)
 	if err != nil {
 		return err
+	}
+	files = slices.DeleteFunc(files, func(file git.Change) bool {
+		return slices.ContainsFunc(excluded, func(path string) bool { return file.Path == path || strings.HasPrefix(file.Path, path+"/") })
+	})
+	if len(files) == 0 {
+		return ErrNothingToCommit
 	}
 	selected := make([]bool, len(files))
 	for {

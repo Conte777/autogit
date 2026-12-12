@@ -18,20 +18,31 @@ import (
 )
 
 func initCmd(g *globals, out *ui.UI) *cobra.Command {
-	return &cobra.Command{
+	var detect bool
+	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up a new global configuration interactively",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			var suggestion conventions
+			if detect {
+				var err error
+				suggestion, err = detectConventions(cmd.Context(), g, out)
+				if err != nil || !prompterFor(g, out).Interactive() {
+					return err
+				}
+			}
 			if !prompterFor(g, out).Interactive() {
 				return &usageError{errors.New("init requires an interactive terminal")}
 			}
-			return runInit(cmd.Context(), g, out)
+			return runInit(cmd.Context(), g, out, suggestion)
 		},
 	}
+	cmd.Flags().BoolVar(&detect, "detect", false, "suggest defaults from local commit history")
+	return cmd
 }
 
-func runInit(ctx context.Context, g *globals, out *ui.UI) error {
+func runInit(ctx context.Context, g *globals, out *ui.UI, suggestion conventions) error {
 	path := (config.Options{GlobalPath: g.confPath, Env: g.env}).GlobalConfigPath()
 	if path == "" {
 		return &config.Error{Err: errors.New("no global config path; use --config")}
@@ -99,7 +110,20 @@ func runInit(ctx context.Context, g *globals, out *ui.UI) error {
 	for _, name := range preset.Names() {
 		options = append(options, ui.Option{Key: name, Label: name})
 	}
-	cfg.Preset, err = out.Choose("Commit format", options)
+	if suggestion.preset != "" {
+		use, chooseErr := out.Confirm("Use detected format "+suggestion.preset+"?", true)
+		if chooseErr != nil {
+			return chooseErr
+		}
+		if use {
+			cfg.Preset = suggestion.preset
+		} else {
+			suggestion.preset = ""
+		}
+	}
+	if suggestion.preset == "" {
+		cfg.Preset, err = out.Choose("Commit format", options)
+	}
 	if err != nil {
 		return err
 	}
@@ -107,7 +131,10 @@ func runInit(ctx context.Context, g *globals, out *ui.UI) error {
 	if err != nil {
 		return err
 	}
-	cfg.Language, err = out.Text("Commit language", "English")
+	if suggestion.language == "" {
+		suggestion.language = "English"
+	}
+	cfg.Language, err = out.Text("Commit language", suggestion.language)
 	if err != nil {
 		return err
 	}
@@ -134,7 +161,7 @@ func runInit(ctx context.Context, g *globals, out *ui.UI) error {
 	}
 	out.Print("Saved %s", path)
 	if check {
-		return checkProvider(ctx, &cfg, g.env, out)
+		return checkProvider(ctx, &cfg, g.env, diagnostics{terminal: out})
 	}
 	return nil
 }

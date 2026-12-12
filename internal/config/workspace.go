@@ -96,6 +96,7 @@ func applyWorkspaces(cfg *Config, path, repoRoot string) error {
 		if err := decodeStrict(m.settings, cfg); err != nil {
 			return configErr("%s: workspaces %s: %v", path, m.rule.Path, err)
 		}
+		cfg.trace(m.settings, "workspace "+m.rule.Path, false)
 		takePresetLayer(cfg, dir)
 		cfg.workspaceMatches = append(cfg.workspaceMatches, m.rule.Path)
 	}

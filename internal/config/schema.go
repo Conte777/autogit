@@ -103,6 +103,10 @@ func applyConfigEnums(s *jsonschema.Schema) {
 	}
 	for _, name := range ProviderNames() {
 		p.Enum = append(p.Enum, name)
+		if fallback := s.Properties["fallback"]; fallback != nil {
+			fallback.Items.Enum = append(fallback.Items.Enum, name)
+			fallback.UniqueItems = true
+		}
 	}
 }
 

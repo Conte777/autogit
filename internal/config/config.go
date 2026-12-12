@@ -18,6 +18,9 @@ const SchemaURL = "https://raw.githubusercontent.com/Conte777/autogit/main/schem
 
 // Config is the whole configuration surface, and the source of the JSON schema.
 type Config struct {
+	Fallback          []string                  `json:"fallback,omitempty" jsonschema:"ordered backup providers for transient errors; global only"`
+	ScanSecrets       bool                      `json:"scanSecrets" jsonschema:"require Gitleaks before generation; global only"`
+	Stats             bool                      `json:"stats" jsonschema:"record anonymous local generation counters; global only"`
 	Schema            string                    `json:"$schema,omitempty" jsonschema:"URL of the JSON schema for this file"`
 	Provider          string                    `json:"provider,omitempty" jsonschema:"which provider answers; global config only"`
 	Preset            string                    `json:"preset,omitempty" jsonschema:"name of the commit/branch format"`
@@ -39,6 +42,7 @@ type Config struct {
 	// the file that declared them.
 	presetLayers []presetLayer
 	// sources lists the config files that were actually read, for `doctor`.
+	origins          map[string]string
 	sources          []string
 	workspaceMatches []string
 	// env is the environment Load read, kept so that a `~` in a prompt path

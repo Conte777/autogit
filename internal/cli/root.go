@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Conte777/autogit/internal/app"
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/gen"
+	"github.com/Conte777/autogit/internal/preset"
 	"github.com/Conte777/autogit/internal/provider"
 	"github.com/Conte777/autogit/internal/ui"
 )
@@ -59,9 +61,21 @@ func Root(v Version) *cobra.Command {
 	f.StringVar(&g.confPath, "config", "", "path to the global config file")
 	f.BoolVar(&g.noInput, "no-input", false, "never ask questions; fail with a hint instead")
 
+	_ = root.RegisterFlagCompletionFunc("provider", cobra.FixedCompletions(provider.Names(), cobra.ShellCompDirectiveNoFileComp))
+	_ = root.RegisterFlagCompletionFunc("preset", func(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		names := preset.Names()
+		if cfg, err := loadSettings(cmd.Context(), g); err == nil {
+			names = append(names, cfg.PresetNames()...)
+			slices.Sort(names)
+			names = slices.Compact(names)
+		}
+		return names, cobra.ShellCompDirectiveNoFileComp
+	})
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return &usageError{err} })
 
 	root.AddCommand(
+		configCmd(g, out),
+		statsCmd(out),
 		initCmd(g, out),
 		inspectCmd(g, out),
 		commitCmd(g, out, false),
@@ -157,7 +171,19 @@ func build(ctx context.Context, g *globals, prompter ui.Prompter, progress ui.Pr
 		return nil, &config.Error{Err: err}
 	}
 
-	return app.New(repo, cfg, prov, prompter, progress)
+	a, err := app.New(repo, cfg, prov, prompter, progress)
+	if err != nil {
+		return nil, err
+	}
+	a.Fallback = func(name string) (gen.Provider, error) {
+		backup := *cfg
+		backup.Provider = name
+		return provider.Build(&backup, g.env, nil)
+	}
+	if cfg.Stats {
+		a.Record = recordStats
+	}
+	return a, nil
 }
 
 // prompterFor picks who answers a question on the CLI. `--no-input` hands back
@@ -183,19 +209,25 @@ func progressFor(g *globals, out *ui.UI) ui.Progress {
 // applyFlags is the last layer: flags beat environment beats files.
 func applyFlags(cfg *config.Config, g *globals) {
 	if g.provider != "" {
+		cfg.SetSource("provider", "--provider")
 		cfg.Provider = g.provider
 	}
 	if g.preset != "" {
+		cfg.SetSource("preset", "--preset")
 		cfg.Preset = g.preset
 	}
 	if g.attempts > 0 {
+		cfg.SetSource("attempts", "--attempts")
 		cfg.Attempts = g.attempts
 	}
 	if g.timeout > 0 {
+		cfg.SetSource("timeout", "--timeout")
 		cfg.Timeout = config.Duration(g.timeout)
 	}
+	cfg.Fallback = slices.DeleteFunc(cfg.Fallback, func(name string) bool { return name == cfg.Provider })
 	// Applied after the provider is settled, so it lands on the right one.
 	if g.model != "" {
+		cfg.SetSource("providers."+cfg.Provider+".model", "--model")
 		cfg.SetModel(g.model)
 	}
 }

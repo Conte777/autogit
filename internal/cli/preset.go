@@ -44,9 +44,10 @@ func presetEjectCmd(g *globals, out *ui.UI) *cobra.Command {
 	var write bool
 
 	cmd := &cobra.Command{
-		Use:   "eject NAME",
-		Short: "Copy a preset's prompts into the repository so they can be edited",
-		Args:  cobra.ExactArgs(1),
+		Use:               "eject NAME",
+		ValidArgsFunction: cobra.FixedCompletions(preset.Names(), cobra.ShellCompDirectiveNoFileComp),
+		Short:             "Copy a preset's prompts into the repository so they can be edited",
+		Args:              cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
 			if _, ok := preset.Builtin(name); !ok {

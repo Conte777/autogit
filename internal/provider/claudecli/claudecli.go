@@ -186,7 +186,7 @@ func (s *session) Send(ctx context.Context, text string) (string, error) {
 			return "", ctx.Err()
 		case ev, ok := <-s.events:
 			if !ok {
-				return "", fmt.Errorf("claude exited before answering%s", s.stderrReason())
+				return "", proc.ProviderFailure(fmt.Errorf("claude exited before answering%s", s.stderrReason()))
 			}
 			switch ev.Type {
 			case "assistant":
@@ -197,8 +197,7 @@ func (s *session) Send(ctx context.Context, text string) (string, error) {
 				}
 			case "result":
 				if ev.IsError || (ev.Subtype != "" && ev.Subtype != "success") {
-					return reply.String(), fmt.Errorf("claude returned %s: %s%s",
-						ev.Subtype, ev.Result, s.stderrTail())
+					return reply.String(), proc.ProviderFailure(fmt.Errorf("claude returned %s: %s%s", ev.Subtype, ev.Result, s.stderrTail()))
 				}
 				if reply.Len() == 0 {
 					// Some builds carry the whole answer only in the result event.
