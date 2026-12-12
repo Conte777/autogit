@@ -64,12 +64,12 @@ func New(build Builder) *Server {
 func (s *Server) Register(m *mcp.Server) {
 	mcp.AddTool(m, &mcp.Tool{
 		Name: "commit",
-		Description: "Use this tool to commit changes for the user's task. Autogit generates and validates each message. " +
+		Description: "Use this tool to commit changes for the user's task. Autogit supplies the commit message. " +
 			"Use `hint` for reasons the diff omits.\n\n" +
 			"Commit to unprotected branches without separate approval. " +
 			"For a protected branch, an explicit request like \"commit directly to main\" counts as approval " +
 			"for those changes on that branch in that repository. Do not ask again. " +
-			"If the user hasn't approved that protected branch for this change, ask the user and wait for a yes before calling this tool.\n\n" +
+			"If approval for the protected branch is missing, ask the user and wait for a yes before calling this tool.\n\n" +
 			"Report each commit the tool creates. If a technical error interrupts the operation, " +
 			"check the commit history and staging area. After fixing the cause, retry only the remaining changes through this tool.",
 	}, s.commit)

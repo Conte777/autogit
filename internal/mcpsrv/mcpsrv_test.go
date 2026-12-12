@@ -119,7 +119,7 @@ func TestCommitToolDescriptionTellsTheAgentToAsk(t *testing.T) {
 		if tool.Name != "commit" {
 			continue
 		}
-		for _, want := range []string{"protected branch", "do not ask again", "ask the user"} {
+		for _, want := range []string{"protected branch", "counts as approval", "do not ask again", "wait for a yes before calling this tool"} {
 			if !strings.Contains(description, want) {
 				t.Errorf("missing %q in %q", want, tool.Description)
 			}
