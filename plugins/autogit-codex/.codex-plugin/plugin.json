@@ -1,6 +1,6 @@
 {
   "name": "autogit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Generate commit messages, commit changes and create branches with the local autogit binary.",
   "author": { "name": "Alexey Kolesnikov" },
   "repository": "https://github.com/Conte777/autogit",
