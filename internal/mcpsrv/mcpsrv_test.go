@@ -19,6 +19,7 @@ import (
 	"github.com/Conte777/autogit/internal/git"
 	"github.com/Conte777/autogit/internal/mcpsrv"
 	"github.com/Conte777/autogit/internal/provider/mock"
+	"github.com/Conte777/autogit/internal/testgit"
 	"github.com/Conte777/autogit/internal/ui"
 )
 
@@ -160,15 +161,7 @@ func text(t *testing.T, result *mcp.CallToolResult) string {
 // repo builds a working tree with something staged.
 func repo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	for _, args := range [][]string{
-		{"init", "-b", "work"},
-		{"config", "user.email", "test@example.com"},
-		{"config", "user.name", "Test"},
-		{"config", "commit.gpgsign", "false"},
-	} {
-		run(t, dir, args...)
-	}
+	dir := testgit.NewRepo(t, "work", run)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

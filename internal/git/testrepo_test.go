@@ -7,18 +7,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 // newRepo makes a real repository in t.TempDir(). Everything about git that
 // matters here — hooks, cleanup, signing — only shows up against the real thing.
 func newRepo(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
-	runGit(t, dir, "init", "-b", "main")
-	runGit(t, dir, "config", "user.email", "test@example.com")
-	runGit(t, dir, "config", "user.name", "Test")
-	runGit(t, dir, "config", "commit.gpgsign", "false")
-	return dir
+	return testgit.NewRepo(t, "main", runGit)
 }
 
 func runGit(t *testing.T, dir string, args ...string) string {
