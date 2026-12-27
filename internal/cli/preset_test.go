@@ -82,6 +82,46 @@ func checkEjectedPreset(t *testing.T, dir, name string) *config.Config {
 	return cfg
 }
 
+func TestPresetEjectFollowsPromptDirectoryLinksOnlyInsideTheRepo(t *testing.T) {
+	for _, location := range []string{"inside", "outside"} {
+		t.Run(location, func(t *testing.T) {
+			dir := initRepo(t)
+			parent := dir
+			if location == "outside" {
+				parent = t.TempDir()
+			}
+			target := filepath.Join(parent, "templates")
+			if err := os.Mkdir(target, 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(filepath.Join(dir, ".autogit"), 0o750); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, filepath.Join(dir, ".autogit/prompts")); err != nil {
+				t.Fatal(err)
+			}
+
+			err := runRoot(t, "-C", dir, "preset", "eject", "conventional", "--write")
+			if location == "inside" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkEjectedPreset(t, dir, "conventional")
+				return
+			}
+			if err == nil {
+				t.Fatal("eject accepted a prompt directory outside the repository")
+			}
+			if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+				t.Errorf("outside directory changed: %v, %v", files, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, config.FileName)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("config was created: %v", err)
+			}
+		})
+	}
+}
+
 func TestPresetEjectRefusesExistingPromptsBeforeWriting(t *testing.T) {
 	for _, name := range []string{"commit.md", "branch.md"} {
 		t.Run(name, func(t *testing.T) {

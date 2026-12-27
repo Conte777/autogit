@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -72,14 +73,21 @@ func presetEjectCmd(g *globals, out *ui.UI) *cobra.Command {
 }
 
 type ejectedPrompt struct {
-	op, path, text string
+	op, path, target, text string
 }
 
 func ejectPreset(root *os.Root, name string, write bool, out *ui.UI) (retErr error) {
+	// os.Root rejects even in-repository absolute symlinks. Resolve only the
+	// directory so an existing prompt symlink still counts as a conflict.
+	dir, ok := config.RepoPromptPath(root.Name(), ejectDir)
+	if !ok {
+		return fmt.Errorf("%s is outside the repository", ejectDir)
+	}
 	var prompts []ejectedPrompt
 	for _, op := range []string{"commit", "branch"} {
 		path := ejectDir + "/" + op + ".md"
-		if _, err := root.Lstat(path); err == nil {
+		target := filepath.Join(dir, op+".md")
+		if _, err := root.Lstat(target); err == nil {
 			return fmt.Errorf("%s already exists; move it aside before ejecting", path)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -88,25 +96,25 @@ func ejectPreset(root *os.Root, name string, write bool, out *ui.UI) (retErr err
 		if err != nil {
 			return err
 		}
-		prompts = append(prompts, ejectedPrompt{op, path, src})
+		prompts = append(prompts, ejectedPrompt{op: op, path: path, target: target, text: src})
 	}
 	data, err := ejectConfig(root, name, prompts, write)
 	if err != nil {
 		return &config.Error{Err: fmt.Errorf("%s: %w", config.FileName, err)}
 	}
 
-	if err := root.MkdirAll(ejectDir, 0o750); err != nil {
+	if err := root.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	for _, prompt := range prompts {
-		f, err := root.OpenFile(prompt.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := root.OpenFile(prompt.target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
 		// Only files created by this invocation can be rolled back.
 		defer func() {
 			if retErr != nil {
-				retErr = errors.Join(retErr, root.Remove(prompt.path))
+				retErr = errors.Join(retErr, root.Remove(prompt.target))
 			}
 		}()
 		_, writeErr := f.WriteString(prompt.text)
