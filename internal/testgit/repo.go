@@ -3,7 +3,9 @@ package testgit
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -27,9 +29,24 @@ func NewRepo(t *testing.T, branch string, run func(*testing.T, string, ...string
 	if err != nil {
 		t.Fatalf("%s: %v", dir, err)
 	}
+	common, err := root.Lstat(".git/commondir")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("%s: %v", dir, err)
+	}
+	if common != nil {
+		// Git writes to the common directory instead of .git. Check the
+		// directory and any existing config symlink before Git writes there.
+		path := strings.TrimSuffix(run(t, dir, "rev-parse", "--path-format=relative", "--git-common-dir"), "\n")
+		if _, err := root.Stat(path); err != nil {
+			t.Fatalf("%s: %v", dir, err)
+		}
+		if _, err := root.Stat(path + "/config"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("%s: %v", dir, err)
+		}
+	}
 	// Let Git update a template's [user] section in place. Duplicate
 	// keys would prevent tests from changing the identity later.
-	if bytes.Contains(bytes.ToLower(cfg), []byte("[user")) {
+	if common != nil || bytes.Contains(bytes.ToLower(cfg), []byte("[user")) {
 		run(t, dir, "config", "user.email", "test@example.com")
 		run(t, dir, "config", "user.name", "Test")
 	} else if err := root.WriteFile(".git/config", append(cfg, identity...), 0o600); err != nil {

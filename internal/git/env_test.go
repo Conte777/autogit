@@ -36,6 +36,23 @@ func TestTestRepoIsIsolatedFromAnInheritedGitDir(t *testing.T) {
 	}
 }
 
+func TestNewRepoOverridesIdentityInTemplateCommonDir(t *testing.T) {
+	template := t.TempDir()
+	write(t, template, "commondir", "shared\n")
+	write(t, template, "shared/config", "[user]\n\temail = template@example.org\n")
+	for _, name := range []string{"objects", "refs"} {
+		if err := os.Mkdir(filepath.Join(template, "shared", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GIT_TEMPLATE_DIR", template)
+
+	dir := newRepo(t)
+	if got := strings.TrimSpace(runGit(t, dir, "config", "--local", "user.email")); got != "test@example.com" {
+		t.Errorf("Git sees user.email = %q, want test@example.com", got)
+	}
+}
+
 // Repo inherits the environment whole (ADR-0001), so the isolation has to come
 // from the process, not from the command: this is the path that rewrote the
 // real repository through production code rather than a test helper.
