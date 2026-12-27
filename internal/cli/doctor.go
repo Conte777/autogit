@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Conte777/autogit/internal/app"
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/gen"
 	"github.com/Conte777/autogit/internal/git"
@@ -154,24 +155,28 @@ func reportSchema(out diagnostics, checks []config.FileCheck) error {
 
 func reportState(ctx context.Context, out diagnostics, repo *git.Repo, passthrough bool) {
 	st, err := repo.State(ctx)
+	if err != nil {
+		out.show("state", "unknown: %v", err)
+		return
+	}
+	_, op, err := app.CheckCommitState(ctx, repo, st, passthrough)
+	if err == nil {
+		err = app.RequireResolved(ctx, repo)
+	}
+	var blocked *git.StateError
 	switch {
+	case errors.As(err, &blocked):
+		out.show("state", "BLOCKED: %v", blocked)
 	case err != nil:
 		out.show("state", "unknown: %v", err)
-	case !passthrough && st.HasPreparedMessage():
-		// With passthrough off, a merge is refused and a squash is generated
-		// over, so neither Blocked() nor the prepared message tells the truth
-		// on its own.
-		if blocked := st.Blocked(); blocked != nil {
-			out.show("state", "BLOCKED: %v", blocked)
-		} else {
-			out.show("state", "%s in progress; preparedMessage is off, a message will be generated", st.Op)
-		}
-	case st.Blocked() != nil:
-		out.show("state", "BLOCKED: %v", st.Blocked())
-	case st.Op == git.OpPrepared:
+	case op == git.OpPrepared:
 		out.show("state", "a message is prepared; git's own will be used")
+	case op != git.OpNone:
+		out.show("state", "%s in progress; git's own message will be used", op)
+	case !passthrough && st.HasPreparedMessage():
+		out.show("state", "%s in progress; preparedMessage is off, a message will be generated", st.Op)
 	case st.HasPreparedMessage():
-		out.show("state", "%s in progress; git's own message will be used", st.Op)
+		out.show("state", "no usable Git message. A message will be generated from staged changes")
 	default:
 		out.show("state", "clean")
 	}
