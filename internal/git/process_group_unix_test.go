@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,6 +14,53 @@ import (
 	"testing"
 	"time"
 )
+
+func TestOpenPreservesCancellationDuringDiscovery(t *testing.T) {
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, probe := range []string{"--show-toplevel", "--is-bare-repository"} {
+		t.Run(probe, func(t *testing.T) {
+			dir, bin := t.TempDir(), t.TempDir()
+			if probe == "--is-bare-repository" {
+				runGit(t, dir, "init", "--bare")
+			} else {
+				runGit(t, dir, "init")
+			}
+			ready := filepath.Join(bin, "ready")
+			t.Setenv("REAL_GIT", realGit)
+			t.Setenv("PROBE", probe)
+			t.Setenv("READY", ready)
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			// Hold the selected probe open after Git has written its output.
+			const wrapper = `#!/bin/sh
+"$REAL_GIT" "$@"
+status=$?
+if [ "$2" = "$PROBE" ]; then
+    echo $$ > "$READY"
+    exec sleep 60
+fi
+exit "$status"
+`
+			if writeErr := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o755); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, openErr := Open(ctx, dir, Options{})
+				done <- openErr
+			}()
+			waitForPID(t, ready)
+			cancel()
+			if got := <-done; !errors.Is(got, context.Canceled) || errors.Is(got, ErrNotARepo) {
+				t.Fatalf("Open() = %v, want cancellation", got)
+			}
+		})
+	}
+}
 
 // A signing helper that forks is the pinentry shape: killing git alone leaves
 // the helper's own child waiting for a passphrase nobody will type. The commit
@@ -129,7 +177,7 @@ func waitForPID(t *testing.T, path string) int {
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the signing helper never recorded a pid in %s", path)
+			t.Fatalf("the helper never recorded a pid in %s", path)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

@@ -100,11 +100,9 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 		}
 		return CommitResult{}, &git.StateError{Reason: "no commit to amend"}
 	}
-	prepared, op := a.preparedMessage(ctx, st)
-	if op == git.OpNone {
-		if blocked := st.Blocked(); blocked != nil {
-			return CommitResult{}, blocked
-		}
+	prepared, op, err := CheckCommitState(ctx, a.repo, st, a.cfg.PreparedMessage)
+	if err != nil {
+		return CommitResult{}, err
 	}
 
 	branch, err := a.repo.Current(ctx)
@@ -119,7 +117,7 @@ func (a *App) Commit(ctx context.Context, req CommitRequest) (CommitResult, erro
 		// Never gated on preparedMessage: a conflicted `merge --squash` blocks
 		// nothing, so without this `--all` would stage the markers whatever the
 		// configuration says.
-		if conflictErr := a.requireResolved(ctx); conflictErr != nil {
+		if conflictErr := RequireResolved(ctx, a.repo); conflictErr != nil {
 			return CommitResult{}, conflictErr
 		}
 		if protErr := a.checkProtected(branch, req); protErr != nil {
@@ -223,25 +221,21 @@ func (a *App) messageFor(ctx context.Context, branch git.Branch, diff git.Diff, 
 	return a.generateMessage(ctx, branch, diff, hint)
 }
 
-// preparedMessage returns the message git already wrote for this state, or the
-// zero operation when there is none to use. A message that cannot be read
-// counts as absent, so the caller falls back on the refusal that shipped
-// before passthrough rather than inventing a new one.
-func (a *App) preparedMessage(ctx context.Context, st git.State) (string, git.Operation) {
-	if !a.cfg.PreparedMessage || !st.HasPreparedMessage() {
-		return "", git.OpNone
+// CheckCommitState allows a single operation to finish with Git's own message.
+// A missing or unreadable message leaves the ordinary state checks in force.
+func CheckCommitState(ctx context.Context, repo *git.Repo, st git.State, passthrough bool) (string, git.Operation, error) {
+	if passthrough && st.HasPreparedMessage() {
+		if msg, err := repo.PreparedMessage(ctx, st.Op); err == nil && msg != "" {
+			return msg, st.Op, nil
+		}
 	}
-	msg, err := a.repo.PreparedMessage(ctx, st.Op)
-	if err != nil || msg == "" {
-		return "", git.OpNone
-	}
-	return msg, st.Op
+	return "", git.OpNone, st.Blocked()
 }
 
-// requireResolved refuses to commit while conflicts are open. It runs before
+// RequireResolved refuses to commit while conflicts are open. It runs before
 // staging on purpose: `--all` would otherwise commit the markers.
-func (a *App) requireResolved(ctx context.Context) error {
-	unmerged, err := a.repo.Unmerged(ctx)
+func RequireResolved(ctx context.Context, repo *git.Repo) error {
+	unmerged, err := repo.Unmerged(ctx)
 	if err != nil {
 		return err
 	}
