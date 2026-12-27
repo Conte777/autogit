@@ -826,6 +826,44 @@ func TestRelativeWorkspacePathUsesTheGlobalConfigDirectory(t *testing.T) {
 	}
 }
 
+func TestWorkspaceRuleResolvesParentAfterDirectorySymlink(t *testing.T) {
+	dir := t.TempDir()
+	company := filepath.Join(dir, "company")
+	service := filepath.Join(company, "service")
+	home := filepath.Join(dir, "home")
+	other := filepath.Join(home, "other")
+	for _, repo := range []string{service, other} {
+		if err := os.MkdirAll(repo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alias := filepath.Join(home, "alias")
+	if err := os.Symlink(filepath.Join("..", "company", "service"), alias); err != nil {
+		t.Fatal(err)
+	}
+	// The link to the config file itself must keep the rule scoped to company.
+	source := workspaceConfig(t, dir, `[{"path":".","provider":"openai"}]`)
+	if err := os.Symlink(source, filepath.Join(company, "config.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ cwd, path string }{
+		{home, "alias/../config.json"},
+		{alias, "../config.json"},
+	} {
+		t.Chdir(tc.cwd)
+		for repo, want := range map[string]string{service: "openai", other: "claude-cli"} {
+			cfg, err := config.Load(config.Options{GlobalPath: tc.path, RepoRoot: repo, Env: envOf(nil)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Provider != want {
+				t.Errorf("config %q, repo %q: Provider = %q, want %q", tc.path, filepath.Base(repo), cfg.Provider, want)
+			}
+		}
+	}
+}
+
 func TestWorkspaceRuleOutsideTheTreeIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	repoRoot := filepath.Join(dir, "elsewhere")

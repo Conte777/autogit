@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -65,7 +66,7 @@ func applyWorkspaces(cfg *Config, path, repoRoot string) error {
 	if len(cfg.Workspaces) == 0 {
 		return nil
 	}
-	dir, err := filepath.Abs(filepath.Dir(path))
+	dir, err := workspaceBaseDir(path)
 	if err != nil {
 		return configErr("%s: resolve workspace base directory: %v", path, err)
 	}
@@ -104,6 +105,23 @@ func applyWorkspaces(cfg *Config, path, repoRoot string) error {
 		cfg.workspaceMatches = append(cfg.workspaceMatches, m.rule.Path)
 	}
 	return nil
+}
+
+// Keep ".." intact until symlinks in the directory or PWD have been followed.
+// A symlink at the filename itself does not change the base for relative rules.
+func workspaceBaseDir(path string) (string, error) {
+	dir, _ := filepath.Split(path)
+	if !filepath.IsAbs(dir) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		dir = cwd + string(filepath.Separator) + dir
+	}
+	if strings.Contains(filepath.ToSlash(dir), "/../") {
+		return filepath.EvalSymlinks(dir)
+	}
+	return filepath.Clean(dir), nil
 }
 
 // workspaceCovers reports whether repoRoot lies under root, and how deep the
