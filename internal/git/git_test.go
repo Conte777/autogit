@@ -32,7 +32,7 @@ func TestOpenPreservesRootWhitespaceFromSubdirectory(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, root, "init", "-b", "main")
+	runGit(t, root, "init")
 
 	if got, want := open(t, sub).Root(), realPath(t, root); got != want {
 		t.Fatalf("Root() = %q, want %q", got, want)
