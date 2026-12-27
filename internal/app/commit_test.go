@@ -41,6 +41,22 @@ func TestCommitStagedOnly(t *testing.T) {
 	}
 }
 
+func TestSplitReportsTruncationWhenNoDiffTextFits(t *testing.T) {
+	e := newEnv(t, "[[1,2]]", "feat: add both files")
+	e.write("a.txt", "one\n")
+	e.write("b.txt", "two\n")
+	e.git("add", ".")
+	e.cfg.Diff.MaxBytes = 1
+	split := true
+
+	if _, err := e.app().Commit(t.Context(), app.CommitRequest{CLI: true, Split: &split}); err != nil {
+		t.Fatal(err)
+	}
+	if turns := e.prov.SessionTurns(0); len(turns) == 0 || !strings.Contains(turns[0], "truncated") {
+		t.Errorf("split planner was not told the diff was truncated: %q", turns)
+	}
+}
+
 func TestCommitAllPicksUpUntracked(t *testing.T) {
 	e := newEnv(t, "feat: add both files")
 	e.write("a.txt", "one\n")
