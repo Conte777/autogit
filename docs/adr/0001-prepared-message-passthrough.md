@@ -69,9 +69,12 @@ whose body reads `Refs:` / `#123 the ticket` / `#456 another` comes out as bare
 `Repo.Commit` already avoids by passing `--cleanup=whitespace` instead of the
 default.
 
-So only git's own conflict listing is cut: everything from the `# Conflicts:`
-header to the end, matched loosely enough to survive a non-default
-`core.commentChar`. Nothing else in the message is touched.
+An author can write `# Conflicts:` too, even followed by a list of paths.
+We remove one list at the end of `MERGE_MSG` only when it matches the paths
+git records in the index and the configured `core.commentChar`. After
+`git add`, the index still records resolved paths in its resolve-undo data.
+If that evidence is missing or the list has been edited, we keep the text.
+An author's identical list above the one git appended survives intact.
 
 ### The message file is the authority, not the ref
 

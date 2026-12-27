@@ -17,6 +17,7 @@ import (
 	"github.com/Conte777/autogit/internal/proc"
 	"github.com/Conte777/autogit/internal/provider/claudecli"
 	"github.com/Conte777/autogit/internal/provider/mock"
+	"github.com/Conte777/autogit/internal/testgit"
 	"github.com/Conte777/autogit/internal/ui"
 )
 
@@ -359,6 +360,30 @@ func TestCommitFindsNoTicketInAVersionNumber(t *testing.T) {
 	}
 }
 
+func TestCommitChecksTheDescriptionAfterExtraWhitespace(t *testing.T) {
+	for _, tc := range []struct{ preset, prefix string }{
+		{"conventional", "feat"},
+		{"ticket", "CUS-42"},
+	} {
+		t.Run(tc.preset, func(t *testing.T) {
+			want := tc.prefix + ":  add ShutdownWithContext"
+			e := newEnv(t, tc.prefix+":  Add thing", tc.prefix+":  add feature", want)
+			e.cfg.Preset = tc.preset
+			e.git("switch", "-c", tc.prefix+"/add-feature")
+			e.write("feature.txt", "feature\n")
+			e.git("add", ".")
+
+			got, err := e.app().Commit(t.Context(), app.CommitRequest{Preview: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Message != want || got.Attempts != 3 {
+				t.Errorf("got %q on attempt %d, want %q on attempt 3", got.Message, got.Attempts, want)
+			}
+		})
+	}
+}
+
 func TestCommitKeepsTheTicketsCaseWhenAsked(t *testing.T) {
 	e := newEnv(t, "feat: add the second file")
 	e.repoConfig(`{"presets": {"conventional": {"commit": {"ticketPattern": "^proj-[0-9]+", "uppercaseTicket": false}}}}`)
@@ -475,26 +500,57 @@ func TestCommitUsesTheSquashMessage(t *testing.T) {
 	}
 }
 
-// A clean `cherry-pick -n` leaves MERGE_MSG and no ref at all, so the message
-// is only reachable if a bare MERGE_MSG counts. Rewriting it would replace the
-// original author's message with our own.
-func TestCommitKeepsACleanCherryPicksMessage(t *testing.T) {
-	e := newEnv(t)
-	e.diverge()
-	e.git("cherry-pick", "-n", "extra")
+// A clean `cherry-pick -n` leaves only MERGE_MSG. A conflicted pick appends
+// a list to the original message, which may already contain an identical list.
+func TestCommitKeepsTheCherryPicksMessage(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	const (
+		path = "file with spaces.txt"
+		msg  = "fix: retain context\n\nBefore.\n\n# Conflicts:\nKeep this rationale.\n\nRefs: T-42"
+	)
+	for _, tc := range []struct {
+		name, comment, message string
+		op                     git.Operation
+	}{
+		{"clean", "#", msg, git.OpPrepared},
+		{"author listing", "#", "X Conflicts:\n\n# Conflicts:\n#\t" + path, git.OpPrepared},
+		{"resolved", "#", msg, git.OpCherryPick},
+		{"custom comment", ";", "feat:  Add thing\n\n; Conflicts:\n;\t" + path, git.OpCherryPick},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.git("config", "core.commentChar", tc.comment)
+			e.commitFile(path, "base\n", "init")
+			e.git("switch", "-c", "side")
+			e.commitFile(path, "side\n", tc.message)
+			e.git("switch", "main")
+			if tc.op == git.OpCherryPick {
+				e.commitFile(path, "main\n", "main")
+				if tryGit(e.dir, "cherry-pick", "side") == nil {
+					t.Fatal("expected a conflict")
+				}
+				e.write(path, "resolved\n")
+				e.git("add", path)
+			} else {
+				e.git("cherry-pick", "-n", "side")
+			}
 
-	got, err := e.app().Commit(context.Background(), app.CommitRequest{Stage: app.StageStaged})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Message != "extra" {
-		t.Errorf("Message = %q, want the picked commit's own message", got.Message)
-	}
-	if got.Prepared != git.OpPrepared {
-		t.Errorf("Prepared = %q, want %q", got.Prepared, git.OpPrepared)
-	}
-	if e.prov.Sessions != 0 {
-		t.Errorf("the provider was asked %d time(s)", e.prov.Sessions)
+			for _, preview := range []bool{true, false} {
+				got, err := e.app().Commit(t.Context(), app.CommitRequest{Preview: preview})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Message != tc.message || got.Prepared != tc.op {
+					t.Errorf("preview=%v: got %q (%s), want %q (%s)", preview, got.Message, got.Prepared, tc.message, tc.op)
+				}
+			}
+			if got := testgit.Output(t, e.dir, "log", "-1", "--format=format:%B"); got != tc.message+"\n" {
+				t.Errorf("recorded message = %q, want %q", got, tc.message+"\n")
+			}
+			if e.prov.Sessions != 0 {
+				t.Errorf("the provider was asked %d time(s)", e.prov.Sessions)
+			}
+		})
 	}
 }
 

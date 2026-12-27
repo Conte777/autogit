@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -116,8 +116,8 @@ func (s State) HasPreparedMessage() bool {
 	}
 }
 
-// PreparedMessage returns the message git wrote for op, comments stripped. A
-// missing or empty file is not an error: the caller decides what that means.
+// PreparedMessage returns the message git wrote for op without its conflict
+// list. The caller decides what a missing or empty file means.
 func (r *Repo) PreparedMessage(ctx context.Context, op Operation) (string, error) {
 	var name string
 	switch op {
@@ -139,25 +139,37 @@ func (r *Repo) PreparedMessage(ctx context.Context, op Operation) (string, error
 	if err != nil {
 		return "", err
 	}
-	return dropConflictBlock(string(raw)), nil
+	text := string(raw)
+	if op != OpSquash && strings.Contains(text, " Conflicts:\n") && strings.Contains(text, "\t") {
+		text = strings.TrimSuffix(text, r.conflictBlock(ctx))
+	}
+	return strings.TrimRight(text, " \t\n"), nil
 }
 
-// conflictHeader matches the `# Conflicts:` line that opens the block git
-// appends, allowing for a core.commentChar other than '#'.
-var conflictHeader = regexp.MustCompile(`^\S Conflicts:[ \t]*$`)
-
-// dropConflictBlock removes git's trailing conflict listing and nothing else.
-// Stripping every comment line instead would delete an author's own body — a
-// cherry-picked `#123 the ticket` is content, not commentary.
-func dropConflictBlock(text string) string {
-	lines := strings.Split(text, "\n")
-	for i, ln := range lines {
-		if conflictHeader.MatchString(ln) {
-			lines = lines[:i]
-			break
-		}
+// A clean cherry-pick can carry an author's own "# Conflicts:" list. Rebuild
+// git's suffix from the index, keeping the whole message if the evidence is
+// missing. After git add, the conflict stages move to the resolve-undo data.
+func (r *Repo) conflictBlock(ctx context.Context) string {
+	out, err := r.run(ctx, defaultTimeout, "", "ls-files", "--unmerged", "--resolve-undo", "-z")
+	if err != nil || out == "" {
+		return ""
 	}
-	return strings.TrimRight(strings.Join(lines, "\n"), " \t\n")
+	paths := splitZ(out)
+	for i, entry := range paths {
+		_, path, ok := strings.Cut(entry, "\t")
+		if !ok || path == "" {
+			return ""
+		}
+		paths[i] = path
+	}
+	slices.Sort(paths)
+	list := "Conflicts:\n\t" + strings.Join(slices.Compact(paths), "\n\t") + "\n"
+	// Use git's own comment prefix and spacing for the tab-indented paths.
+	block, err := r.run(ctx, defaultTimeout, list, "stripspace", "--comment-lines")
+	if err != nil {
+		return ""
+	}
+	return "\n" + block
 }
 
 // Unmerged lists the paths still carrying conflict markers.
