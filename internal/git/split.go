@@ -142,19 +142,16 @@ func (r *Repo) commitTree(ctx context.Context, expected Snapshot, tree, message 
 	}
 	parents := expected.Head
 	if amend {
-		raw, readErr := r.run(ctx, defaultTimeout, "", "log", "-1", "--format=%P", expected.Head)
+		raw, readErr := r.run(ctx, defaultTimeout, "", "log", "-1", "--no-show-signature", "--encoding=UTF-8",
+			"--format=%P", expected.Head)
 		if readErr != nil {
 			return Result{}, readErr
 		}
 		parents = strings.TrimSpace(raw)
 	}
-	result, err := tmp.commit(ctx, message, amend)
+	result, recorded, err := tmp.commit(ctx, message, amend)
 	if err != nil {
 		return Result{}, err
-	}
-	recorded, err := r.run(ctx, defaultTimeout, "", "log", "-1", "--format=%T %P", result.Hash)
-	if err != nil {
-		return result, err
 	}
 	if strings.TrimSpace(recorded) != strings.TrimSpace(tree+" "+parents) {
 		return result, &StateError{Reason: "commit tree or parent changed; inspect git log and git status"}
