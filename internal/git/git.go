@@ -98,18 +98,20 @@ func Open(ctx context.Context, dir string, opts Options) (*Repo, error) {
 	}
 
 	probe := &Repo{root: abs, opts: opts}
-	bare, err := probe.run(ctx, defaultTimeout, "", "rev-parse", "--is-bare-repository")
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrNotARepo, dir)
-	}
-	if strings.TrimSpace(bare) == "true" {
-		return nil, &StateError{Reason: "bare repository: there is no working tree to commit"}
-	}
 	top, err := probe.run(ctx, defaultTimeout, "", "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrNotARepo, dir)
+	if err == nil && filepath.IsAbs(top) {
+		return &Repo{root: strings.TrimSuffix(top, "\n"), opts: opts}, nil
 	}
-	return &Repo{root: strings.TrimSpace(top), opts: opts}, nil
+
+	// Only ask Git to distinguish a bare repository from other failures
+	// if it ran to completion. Don't retry a cancelled or timed-out probe.
+	if exitCode(err) > 0 {
+		bare, bareErr := probe.run(ctx, defaultTimeout, "", "rev-parse", "--is-bare-repository")
+		if bareErr == nil && strings.TrimSpace(bare) == "true" {
+			return nil, &StateError{Reason: "bare repository: there is no working tree to commit"}
+		}
+	}
+	return nil, fmt.Errorf("%w: %s", ErrNotARepo, dir)
 }
 
 // Root is the absolute path of the working tree.

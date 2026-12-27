@@ -26,6 +26,19 @@ func TestOpenRejectsBare(t *testing.T) {
 	}
 }
 
+func TestOpenPreservesRootWhitespaceFromSubdirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo with spaces \n")
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, root, "init", "-b", "main")
+
+	if got, want := open(t, sub).Root(), realPath(t, root); got != want {
+		t.Fatalf("Root() = %q, want %q", got, want)
+	}
+}
+
 func TestCurrentBranchAndDetached(t *testing.T) {
 	ctx := context.Background()
 	dir := newRepo(t)
