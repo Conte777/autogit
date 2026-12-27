@@ -79,7 +79,7 @@ func (a *App) Branch(ctx context.Context, req BranchRequest) (BranchResult, erro
 		return BranchResult{}, err
 	}
 	if a.repo.BranchExists(ctx, named.Name) {
-		return BranchResult{}, fmt.Errorf("branch %q already exists", named.Name)
+		return BranchResult{}, &git.StateError{Reason: fmt.Sprintf("branch %q already exists", named.Name)}
 	}
 	if err := a.repo.CreateBranch(ctx, named.Name); err != nil {
 		return BranchResult{}, err

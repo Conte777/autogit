@@ -209,6 +209,22 @@ func TestBuildOutsideARepository(t *testing.T) {
 	}
 }
 
+func TestCanceledDiscoveryStopsConfigExplainAndDoctor(t *testing.T) {
+	dir := initRepo(t)
+	t.Chdir(dir)
+	g := &globals{confPath: filepath.Join(dir, "absent.json"), provider: "openai", env: envOf(nil)}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if cfg, err := loadSettings(ctx, g); cfg != nil || ExitCode(err) != ExitCanceled {
+		t.Errorf("config explain returned settings=%t, err=%v, want only cancellation", cfg != nil, err)
+	}
+	report := map[string]any{}
+	if err := diagnose(ctx, g, diagnostics{fields: report}); ExitCode(err) != ExitCanceled || len(report) != 0 {
+		t.Errorf("doctor reported %v, err=%v, want only cancellation", report, err)
+	}
+}
+
 func TestDoctorReportsABrokenPreset(t *testing.T) {
 	dir := initRepo(t)
 	writeFile(t, dir, ".autogit.json",

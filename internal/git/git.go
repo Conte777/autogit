@@ -36,7 +36,7 @@ var ErrNotARepo = errors.New("not a git repository")
 // ErrNothingToCommit means the index holds nothing for git to record.
 var ErrNothingToCommit = errors.New("nothing staged")
 
-// StateError reports a repository state that makes committing unsafe.
+// StateError reports a repository state that blocks the requested operation.
 type StateError struct{ Reason string }
 
 func (e *StateError) Error() string { return e.Reason }
@@ -107,10 +107,19 @@ func Open(ctx context.Context, dir string, opts Options) (*Repo, error) {
 	// Before Git 2.25, --show-toplevel succeeded with no output in a bare
 	// repository. Only probe again if Git ran to completion.
 	if err == nil || exitCode(err) > 0 {
-		bare, bareErr := probe.run(ctx, defaultTimeout, "", "rev-parse", "--is-bare-repository")
-		if bareErr == nil && strings.TrimSpace(bare) == "true" {
+		var bare string
+		bare, err = probe.run(ctx, defaultTimeout, "", "rev-parse", "--is-bare-repository")
+		if err == nil && strings.TrimSpace(bare) == "true" {
 			return nil, &StateError{Reason: "bare repository: there is no working tree to commit"}
 		}
+	}
+	// A probe may already have printed a path or "true" when interrupted.
+	// ExecError would display that output in place of the cancellation.
+	if errors.Is(err, context.Canceled) {
+		return nil, context.Canceled
+	}
+	if err != nil && exitCode(err) < 0 {
+		return nil, err
 	}
 	return nil, fmt.Errorf("%w: %s", ErrNotARepo, dir)
 }
@@ -366,7 +375,11 @@ func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, stri
 		args = append(args, "--amend")
 	}
 	if _, err := r.run(ctx, r.commitTimeout(), msg, args...); err != nil {
-		return Result{}, "", r.explainCommitFailure(ctx, err)
+		// A message-only amend legitimately has the same tree as HEAD.
+		if !amend {
+			err = r.explainCommitFailure(ctx, err)
+		}
+		return Result{}, "", err
 	}
 	// Read the tree and parents alongside the message a hook may have rewritten.
 	// Signature output can prefix the hash and UTF-16 adds stray NULs.

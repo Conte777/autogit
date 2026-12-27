@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/ui"
@@ -12,7 +13,7 @@ func loadSettings(ctx context.Context, g *globals) (*config.Config, error) {
 	opts := config.Options{GlobalPath: g.confPath, Env: g.env, Explain: true}
 	if repo, err := openRepo(ctx, g.repo, ui.Noop{}); err == nil {
 		opts.RepoRoot = repo.Root()
-	} else if g.repo != "" {
+	} else if errors.Is(err, context.Canceled) || g.repo != "" {
 		return nil, err
 	}
 	cfg, err := config.Load(opts)

@@ -113,7 +113,7 @@ func (e *env) head() string {
 
 func (e *env) stagedDiff() string {
 	e.t.Helper()
-	return e.git("diff", "--cached")
+	return testgit.Output(e.t, e.dir, "diff", "--cached")
 }
 
 // tryGit runs a command expected to fail, e.g. a conflicting merge.
