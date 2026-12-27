@@ -15,6 +15,7 @@ import (
 	"github.com/Conte777/autogit/internal/gen"
 	"github.com/Conte777/autogit/internal/git"
 	"github.com/Conte777/autogit/internal/provider/mock"
+	"github.com/Conte777/autogit/internal/testgit"
 	"github.com/Conte777/autogit/internal/ui"
 )
 
@@ -453,6 +454,7 @@ func TestCommitUsesTheSquashMessage(t *testing.T) {
 // A clean `cherry-pick -n` leaves only MERGE_MSG. A conflicted pick appends
 // a list to the original message, which may already contain an identical list.
 func TestCommitKeepsTheCherryPicksMessage(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	const (
 		path = "file with spaces.txt"
 		msg  = "fix: retain context\n\nBefore.\n\n# Conflicts:\nKeep this rationale.\n\nRefs: T-42"
@@ -493,7 +495,7 @@ func TestCommitKeepsTheCherryPicksMessage(t *testing.T) {
 					t.Errorf("preview=%v: got %q (%s), want %q (%s)", preview, got.Message, got.Prepared, tc.message, tc.op)
 				}
 			}
-			if got := e.git("log", "-1", "--format=format:%B"); got != tc.message+"\n" {
+			if got := testgit.Output(t, e.dir, "log", "-1", "--format=format:%B"); got != tc.message+"\n" {
 				t.Errorf("recorded message = %q, want %q", got, tc.message+"\n")
 			}
 			if e.prov.Sessions != 0 {

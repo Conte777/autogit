@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 // diverged builds `main` and `side` with conflicting edits to a.txt, plus an
@@ -270,7 +272,7 @@ func TestPreparedMessageKeepsEditedConflictLists(t *testing.T) {
 	dir := diverged(t)
 	runGit(t, dir, "config", "core.commentChar", "#")
 	tryGit(dir, "merge", "side")
-	if got := runGit(t, dir, "diff", "--name-only", "--diff-filter=U"); got != "a.txt\n" {
+	if got := testgit.Output(t, dir, "diff", "--name-only", "--diff-filter=U"); got != "a.txt\n" {
 		t.Fatalf("expected a conflict in a.txt, got %q", got)
 	}
 	r := open(t, dir)
