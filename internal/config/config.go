@@ -244,33 +244,37 @@ func (l presetLayer) resolvePrompts(p *preset.Preset, commit, branch string, env
 }
 
 func (l presetLayer) promptPath(declared string, env func(string) (string, bool)) (string, error) {
-	if l.confinedTo != "" && !insideDir(declared, l.confinedTo) {
-		return "", fmt.Errorf("%q is outside the repository; "+
-			"a repository config may only name a prompt file inside the repository itself", declared)
+	if l.confinedTo != "" {
+		if _, ok := RepoPromptPath(l.confinedTo, declared); !ok {
+			return "", fmt.Errorf("%q is outside the repository; "+
+				"a repository config may only name a prompt file inside the repository itself", declared)
+		}
 	}
 	return resolvePath(declared, l.dir, env), nil
 }
 
-func insideDir(path, dir string) bool {
+// RepoPromptPath returns the repository-relative target of a prompt path.
+// Unresolved paths keep their declared spelling, so writes still need os.Root.
+func RepoPromptPath(dir, path string) (string, bool) {
 	if path == "~" || strings.HasPrefix(path, "~/") || filepath.IsAbs(path) {
-		return false
+		return "", false
 	}
 	full := filepath.Join(dir, path)
-	if !under(dir, full) {
-		return false
+	if _, ok := relativeWithin(dir, full); !ok {
+		return "", false
 	}
 	target, err := filepath.EvalSymlinks(full)
 	if err != nil {
-		return true
+		return path, true
 	}
 	realDir, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return false
+		return "", false
 	}
-	return under(realDir, target)
+	return relativeWithin(realDir, target)
 }
 
-func under(dir, path string) bool {
+func relativeWithin(dir, path string) (string, bool) {
 	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return rel, err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
