@@ -382,10 +382,10 @@ func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, stri
 		ShortHash: parts[1],
 		Message:   strings.TrimRight(parts[4], "\n"),
 	}
-	// i18n.commitEncoding labels the input without converting it. Prefer the
-	// stored bytes when they're UTF-8, but keep Git's conversion for a hook
-	// that actually wrote the declared encoding.
-	if parts[3] != "" {
+	// A hook can transcode text to bytes that also form valid UTF-8.
+	// Keep Git's decoding when it matches the input. Otherwise check for
+	// UTF-8 bytes that i18n.commitEncoding labeled with another encoding.
+	if parts[3] != "" && result.Message != strings.TrimRight(msg, "\n") {
 		raw, readErr := r.run(ctx, defaultTimeout, "", "cat-file", "commit", result.Hash)
 		if readErr != nil {
 			return result, parts[2], readErr
