@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -58,39 +58,12 @@ func presetEjectCmd(g *globals, out *ui.UI) *cobra.Command {
 				return err
 			}
 
-			target := filepath.Join(repo.Root(), ejectDir)
-			if mkErr := os.MkdirAll(target, 0o750); mkErr != nil {
-				return mkErr
-			}
-			paths := map[string]string{}
-			for _, op := range []string{"commit", "branch"} {
-				src, embedErr := preset.EmbeddedPrompt(name, op)
-				if embedErr != nil {
-					return embedErr
-				}
-				file := filepath.Join(target, op+".md")
-				if _, statErr := os.Stat(file); statErr == nil {
-					return fmt.Errorf("%s already exists; delete it first", rel(repo.Root(), file))
-				} else if !errors.Is(statErr, os.ErrNotExist) {
-					return statErr
-				}
-				if writeErr := os.WriteFile(file, []byte(src), 0o600); writeErr != nil {
-					return writeErr
-				}
-				paths[op] = filepath.ToSlash(filepath.Join(ejectDir, op+".md"))
-				out.Warn("wrote %s", rel(repo.Root(), file))
-			}
-
-			fragment, err := ejectFragment(name, paths)
+			root, err := os.OpenRoot(repo.Root())
 			if err != nil {
 				return err
 			}
-			if !write {
-				out.Print("%s", fragment)
-				out.Warn("add the fragment above to %s, or re-run with --write", config.FileName)
-				return nil
-			}
-			return mergeRepoConfig(repo.Root(), name, paths, out)
+			defer func() { _ = root.Close() }()
+			return ejectPreset(root, name, write, out)
 		},
 	}
 
@@ -98,75 +71,136 @@ func presetEjectCmd(g *globals, out *ui.UI) *cobra.Command {
 	return cmd
 }
 
-func ejectFragment(name string, paths map[string]string) (string, error) {
-	fragment := map[string]any{
-		"preset": name,
-		"presets": map[string]any{
-			name: map[string]any{
-				"commit": map[string]any{"prompt": paths["commit"]},
-				"branch": map[string]any{"prompt": paths["branch"]},
-			},
-		},
-	}
-	data, err := json.MarshalIndent(fragment, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
+type ejectedPrompt struct {
+	op, path, text string
 }
 
-// mergeRepoConfig edits .autogit.json in place, keeping every key it does not
-// own.
-func mergeRepoConfig(root, name string, paths map[string]string, out *ui.UI) error {
-	path := filepath.Join(root, config.FileName)
-
-	doc := map[string]any{}
-	data, err := os.ReadFile(path) //nolint:gosec // inside the repository the user asked us to edit
-	switch {
-	case err == nil:
-		if parseErr := json.Unmarshal(data, &doc); parseErr != nil {
-			return fmt.Errorf("%s: %w", path, parseErr)
-		}
-	case !errors.Is(err, os.ErrNotExist):
-		return err
-	default:
-		doc["$schema"] = config.SchemaURL
-	}
-
-	doc["preset"] = name
-	presets, _ := doc["presets"].(map[string]any)
-	if presets == nil {
-		presets = map[string]any{}
-	}
-	entry, _ := presets[name].(map[string]any)
-	if entry == nil {
-		entry = map[string]any{}
-	}
+func ejectPreset(root *os.Root, name string, write bool, out *ui.UI) (retErr error) {
+	var prompts []ejectedPrompt
 	for _, op := range []string{"commit", "branch"} {
-		section, _ := entry[op].(map[string]any)
-		if section == nil {
-			section = map[string]any{}
+		path := ejectDir + "/" + op + ".md"
+		if _, err := root.Lstat(path); err == nil {
+			return fmt.Errorf("%s already exists; move it aside before ejecting", path)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
-		section["prompt"] = paths[op]
-		entry[op] = section
+		src, err := preset.EmbeddedPrompt(name, op)
+		if err != nil {
+			return err
+		}
+		prompts = append(prompts, ejectedPrompt{op, path, src})
 	}
-	presets[name] = entry
-	doc["presets"] = presets
-
-	encoded, err := json.MarshalIndent(doc, "", "  ")
+	data, err := ejectConfig(root, name, prompts, write)
 	if err != nil {
+		return &config.Error{Err: fmt.Errorf("%s: %w", config.FileName, err)}
+	}
+
+	if err := root.MkdirAll(ejectDir, 0o750); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, append(encoded, '\n'), 0o600); err != nil {
-		return err
+	for _, prompt := range prompts {
+		f, err := root.OpenFile(prompt.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		// Only files created by this invocation can be rolled back.
+		defer func() {
+			if retErr != nil {
+				retErr = errors.Join(retErr, root.Remove(prompt.path))
+			}
+		}()
+		_, writeErr := f.WriteString(prompt.text)
+		if err := errors.Join(writeErr, f.Close()); err != nil {
+			return err
+		}
 	}
-	out.Warn("updated %s", rel(root, path))
+	if write {
+		if err := root.WriteFile(config.FileName, append(data, '\n'), 0o600); err != nil {
+			return &config.Error{Err: err}
+		}
+	}
+	for _, prompt := range prompts {
+		out.Warn("wrote %s", prompt.path)
+	}
+	if write {
+		out.Warn("updated %s", config.FileName)
+	} else {
+		out.Print("%s", data)
+		out.Warn("merge the fragment above into %s", config.FileName)
+	}
 	return nil
 }
 
-func rel(root, path string) string {
-	if r, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(r, "..") {
-		return r
+// The printed fragment and --write set the same keys. Only --write needs
+// the existing repository config.
+func ejectConfig(root *os.Root, name string, prompts []ejectedPrompt, write bool) ([]byte, error) {
+	doc := map[string]any{}
+	if write {
+		var err error
+		doc, err = readEjectConfig(root)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return path
+	if err := setEjectString(doc, name, "preset"); err != nil {
+		return nil, err
+	}
+	for _, prompt := range prompts {
+		if err := setEjectString(doc, prompt.path, "presets", name, prompt.op, "prompt"); err != nil {
+			return nil, err
+		}
+	}
+	return json.MarshalIndent(doc, "", "  ")
+}
+
+func readEjectConfig(root *os.Root) (map[string]any, error) {
+	info, err := root.Lstat(config.FileName)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{"$schema": config.SchemaURL}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular file")
+	}
+	// Check write access before creating the prompts, without truncating the file.
+	f, err := root.OpenFile(config.FileName, os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	dec := json.NewDecoder(f)
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if doc == nil {
+		return nil, errors.New("expected a JSON object")
+	}
+	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("trailing content after the JSON object")
+	}
+	return doc, nil
+}
+
+func setEjectString(doc map[string]any, value string, path ...string) error {
+	for i, key := range path[:len(path)-1] {
+		if _, exists := doc[key]; !exists {
+			doc[key] = map[string]any{}
+		}
+		var ok bool
+		doc, ok = doc[key].(map[string]any)
+		if !ok {
+			return fmt.Errorf("%s must be an object", strings.Join(path[:i+1], "."))
+		}
+	}
+	key := path[len(path)-1]
+	old, exists := doc[key]
+	if _, ok := old.(string); exists && !ok {
+		return fmt.Errorf("%s must be a string", strings.Join(path, "."))
+	}
+	doc[key] = value
+	return nil
 }
