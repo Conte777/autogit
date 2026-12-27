@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -36,7 +37,7 @@ func NewRepo(t *testing.T, branch string, run func(*testing.T, string, ...string
 	if common != nil {
 		// Git writes to the common directory instead of .git. Check the
 		// directory and any existing config symlink before Git writes there.
-		path := strings.TrimSuffix(run(t, dir, "rev-parse", "--path-format=relative", "--git-common-dir"), "\n")
+		path := strings.TrimSuffix(Output(t, dir, "rev-parse", "--path-format=relative", "--git-common-dir"), "\n")
 		if _, err := root.Stat(path); err != nil {
 			t.Fatalf("%s: %v", dir, err)
 		}
@@ -56,4 +57,19 @@ func NewRepo(t *testing.T, branch string, run func(*testing.T, string, ...string
 	// includes before Open can report them as a missing repository.
 	run(t, dir, "config", "commit.gpgsign", "false")
 	return dir
+}
+
+// Output keeps Git warnings and traces out of values parsed by tests.
+func Output(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %s: %v\n%s%s", strings.Join(args, " "), err, out, stderr.Bytes())
+	}
+	return string(out)
 }

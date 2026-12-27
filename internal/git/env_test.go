@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 // lefthook runs `go test ./...` from the pre-push hook, where git exports
@@ -46,9 +48,10 @@ func TestNewRepoOverridesIdentityInTemplateCommonDir(t *testing.T) {
 		}
 	}
 	t.Setenv("GIT_TEMPLATE_DIR", template)
+	t.Setenv("GIT_TRACE", "1")
 
 	dir := newRepo(t)
-	if got := strings.TrimSpace(runGit(t, dir, "config", "--local", "user.email")); got != "test@example.com" {
+	if got := strings.TrimSpace(testgit.Output(t, dir, "config", "--local", "user.email")); got != "test@example.com" {
 		t.Errorf("Git sees user.email = %q, want test@example.com", got)
 	}
 }
