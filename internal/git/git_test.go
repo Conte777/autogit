@@ -17,7 +17,7 @@ func TestOpenRejectsNonRepo(t *testing.T) {
 
 func TestOpenRejectsBare(t *testing.T) {
 	dir := t.TempDir()
-	runGit(t, dir, "init", "--bare", "-b", "main")
+	runGit(t, dir, "init", "--bare")
 
 	_, err := Open(context.Background(), dir, Options{})
 	var se *StateError

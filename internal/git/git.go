@@ -103,9 +103,9 @@ func Open(ctx context.Context, dir string, opts Options) (*Repo, error) {
 		return &Repo{root: strings.TrimSuffix(top, "\n"), opts: opts}, nil
 	}
 
-	// Only ask Git to distinguish a bare repository from other failures
-	// if it ran to completion. Don't retry a cancelled or timed-out probe.
-	if exitCode(err) > 0 {
+	// Before Git 2.25, --show-toplevel succeeded with no output in a bare
+	// repository. Only probe again if Git ran to completion.
+	if err == nil || exitCode(err) > 0 {
 		bare, bareErr := probe.run(ctx, defaultTimeout, "", "rev-parse", "--is-bare-repository")
 		if bareErr == nil && strings.TrimSpace(bare) == "true" {
 			return nil, &StateError{Reason: "bare repository: there is no working tree to commit"}
