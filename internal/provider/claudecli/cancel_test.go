@@ -2,11 +2,50 @@ package claudecli
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestSendInterruptsBlockedStdin(t *testing.T) {
+	// The child keeps stdin open without reading it. Bound its lifetime even
+	// if Send gets stuck writing a turn larger than the pipe can hold.
+	bin, _ := fakeClaude(t, "exec sleep 5\n")
+	prompt := strings.Repeat("x", 2<<20)
+	check := func(t *testing.T, ctx context.Context, want error) {
+		t.Helper()
+		s, err := (&Provider{Binary: bin}).Start(context.WithoutCancel(ctx), "sys")
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		_, err = s.Send(ctx, prompt)
+		if closeErr := s.Close(); closeErr != nil {
+			t.Errorf("Close() = %v", closeErr)
+		}
+		if !errors.Is(err, want) {
+			t.Errorf("Send() error = %v, want %v", err, want)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Errorf("Send and Close took %s with a blocked stdin", elapsed)
+		}
+	}
+
+	t.Run("deadline", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		check(t, ctx, context.DeadlineExceeded)
+	})
+	t.Run("cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		timer := time.AfterFunc(200*time.Millisecond, cancel)
+		defer timer.Stop()
+		check(t, ctx, context.Canceled)
+	})
+}
 
 // A process that streams past the end of a turn fills the event channel while
 // nobody is in Send; cancelling the next turn must not strand the reader on a
