@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Conte777/autogit/internal/proc"
 )
@@ -368,19 +369,32 @@ func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, stri
 	// Read the tree and parents alongside the message a hook may have rewritten.
 	// Signature output can prefix the hash and UTF-16 adds stray NULs.
 	out, err := r.run(ctx, defaultTimeout, "", "log", "-1", "--no-show-signature", "--encoding=UTF-8",
-		"--format=%H%x00%h%x00%T %P%x00%B")
+		"--format=%H%x00%h%x00%T %P%x00%e%x00%B")
 	if err != nil {
 		return Result{}, "", err
 	}
-	parts := strings.SplitN(out, "\x00", 4)
-	if len(parts) < 4 {
+	parts := strings.SplitN(out, "\x00", 5)
+	if len(parts) < 5 {
 		return Result{}, "", fmt.Errorf("cannot read back the commit that was just created")
 	}
-	return Result{
+	result := Result{
 		Hash:      parts[0],
 		ShortHash: parts[1],
-		Message:   strings.TrimRight(parts[3], "\n"),
-	}, parts[2], nil
+		Message:   strings.TrimRight(parts[4], "\n"),
+	}
+	// i18n.commitEncoding labels the input without converting it. Prefer the
+	// stored bytes when they're UTF-8, but keep Git's conversion for a hook
+	// that actually wrote the declared encoding.
+	if parts[3] != "" {
+		raw, readErr := r.run(ctx, defaultTimeout, "", "cat-file", "commit", result.Hash)
+		if readErr != nil {
+			return result, parts[2], readErr
+		}
+		if _, body, ok := strings.Cut(raw, "\n\n"); ok && utf8.ValidString(body) {
+			result.Message = strings.TrimRight(body, "\n")
+		}
+	}
+	return result, parts[2], nil
 }
 
 // explainCommitFailure names the emptied index as the state it is: a second

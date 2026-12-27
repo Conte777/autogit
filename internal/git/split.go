@@ -151,7 +151,7 @@ func (r *Repo) commitTree(ctx context.Context, expected Snapshot, tree, message 
 	}
 	result, recorded, err := tmp.commit(ctx, message, amend)
 	if err != nil {
-		return Result{}, err
+		return result, err
 	}
 	if strings.TrimSpace(recorded) != strings.TrimSpace(tree+" "+parents) {
 		return result, &StateError{Reason: "commit tree or parent changed; inspect git log and git status"}
