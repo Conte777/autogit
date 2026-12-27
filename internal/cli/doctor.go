@@ -73,6 +73,8 @@ func diagnose(ctx context.Context, g *globals, out diagnostics) error {
 		repoRoot = repo.Root()
 		out.show("repository", "%s", repoRoot)
 		reportBranch(ctx, out, repo)
+	} else if errors.Is(err, context.Canceled) {
+		return err
 	} else {
 		out.show("repository", "none (%v)", err)
 	}

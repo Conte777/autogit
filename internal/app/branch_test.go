@@ -8,11 +8,12 @@ import (
 
 	"github.com/Conte777/autogit/internal/app"
 	"github.com/Conte777/autogit/internal/git"
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 func currentBranch(t *testing.T, e *env) string {
 	t.Helper()
-	return strings.TrimSpace(e.git("branch", "--show-current"))
+	return strings.TrimSpace(testgit.Output(t, e.dir, "branch", "--show-current"))
 }
 
 func TestBranchFromDescriptionAndTicketAsksTheModelForTheSlug(t *testing.T) {
@@ -166,7 +167,7 @@ func TestBranchNameCollision(t *testing.T) {
 	const name = "CUS-1/add-user-auth"
 	e.git("branch", name)
 	e.commitFile("a.txt", "two\n", "advance main")
-	refs := e.git("show-ref", "--heads")
+	refs := testgit.Output(t, e.dir, "show-ref", "--heads")
 
 	_, err := e.app().Branch(context.Background(), app.BranchRequest{
 		Ticket:      "CUS-1",
@@ -176,7 +177,7 @@ func TestBranchNameCollision(t *testing.T) {
 	if !errors.As(err, &state) || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("err = %T %v, want a repository error naming the existing branch", err, err)
 	}
-	if currentBranch(t, e) != "main" || e.git("show-ref", "--heads") != refs {
+	if currentBranch(t, e) != "main" || testgit.Output(t, e.dir, "show-ref", "--heads") != refs {
 		t.Error("a name collision changed the checkout or a branch tip")
 	}
 }
