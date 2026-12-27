@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 func TestStagedDiffFull(t *testing.T) {
@@ -165,6 +167,43 @@ func TestShrinkFallsBackToStatOnly(t *testing.T) {
 	}
 	if !strings.Contains(got, "a.txt") {
 		t.Errorf("shrink dropped the --stat block:\n%s", got)
+	}
+}
+
+func TestStagedDiffBudgetsTheNoticeAndWholeStatLines(t *testing.T) {
+	dir := newRepo(t)
+	runGit(t, dir, "config", "core.quotePath", "false")
+	const files = 12
+	for i := range files {
+		write(t, dir, fmt.Sprintf("файл%02d.txt", i), "one\n")
+	}
+	runGit(t, dir, "add", ".")
+	repo := open(t, dir)
+	stat := testgit.Output(t, dir, "diff", "--cached", "--no-color", "--stat=200")
+	line, _, _ := strings.Cut(stat, "\n")
+	line += "\n"
+
+	for _, tc := range []struct {
+		limit int
+		want  string
+	}{
+		{1, ""},
+		{len(truncNote) - 1, "[diff truncated]\n"},
+		{len(truncNote), truncNote},
+		{len(truncNote) + 2, truncNote},
+		{len(truncNote) + len(line), line + truncNote},
+		{len(truncNote) + len(line) + 2, line + truncNote},
+	} {
+		d, err := repo.StagedDiff(t.Context(), DiffOptions{MaxBytes: tc.limit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !d.Truncated || !d.ReadLimitReached || len(d.Files) != files {
+			t.Errorf("budget %d: expected a bounded read with all files listed, got %+v", tc.limit, d)
+		}
+		if len(d.Text) > tc.limit || d.Text != tc.want {
+			t.Errorf("budget %d: got %d bytes %q, want %q", tc.limit, len(d.Text), d.Text, tc.want)
+		}
 	}
 }
 
