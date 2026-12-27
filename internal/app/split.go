@@ -72,7 +72,11 @@ func (a *App) splitCommit(ctx context.Context, branch git.Branch, snapshot git.S
 	for i, paths := range files {
 		fmt.Fprintf(&prompt, "%d: %q\n", i+1, paths)
 	}
-	fmt.Fprintf(&prompt, "Author context: %q\nDiff:\n%s", hint, diff.Text)
+	diffLabel := "Diff"
+	if diff.Truncated && diff.Text == "" {
+		diffLabel = "Diff (truncated)"
+	}
+	fmt.Fprintf(&prompt, "Author context: %q\n%s:\n%s", hint, diffLabel, diff.Text)
 	plan := &partition{size: len(files)}
 	stop := a.progress.Start("Grouping staged files…")
 	_, err = a.generate(ctx, gen.Request{

@@ -35,6 +35,7 @@ type Validator interface {
 type Request struct {
 	System    string
 	Prompt    string // the first turn
+	Language  string // optional session language for providers that support it
 	Validator Validator
 	Attempts  int
 	// Correction renders the follow-up turn. Nil uses DefaultCorrection.
@@ -134,6 +135,9 @@ func Generate(ctx context.Context, p Provider, r Request) (Result, error) {
 		correction = DefaultCorrection
 	}
 
+	if localized, ok := p.(interface{ WithLanguage(string) Provider }); ok && r.Language != "" {
+		p = localized.WithLanguage(r.Language)
+	}
 	session, err := p.Start(ctx, r.System)
 	if err != nil {
 		return Result{}, &ProviderError{Provider: p.Name(), Op: "start", Err: err}

@@ -135,13 +135,21 @@ const truncNote = "\n[diff truncated: bodies of the largest files were dropped; 
 // Cutting raw bytes instead would end mid-hunk and the model would describe a
 // removal that is really just the cut.
 func shrink(body, stat string, maxBytes int) string {
-	head := stat + truncNote
-	if len(head) >= maxBytes {
-		return cutLines(stat, maxBytes) + truncNote
+	if maxBytes < len(truncNote) {
+		const shortNote = "[diff truncated]\n"
+		if maxBytes < len(shortNote) {
+			return ""
+		}
+		return shortNote
 	}
 
+	budget := maxBytes - len(truncNote)
+	if len(stat) >= budget {
+		end := strings.LastIndexByte(stat[:budget], '\n') + 1
+		return stat[:end] + truncNote
+	}
+	budget -= len(stat)
 	sections := splitDiffSections(body)
-	budget := maxBytes - len(head)
 
 	order := make([]int, len(sections))
 	for i := range order {
@@ -161,7 +169,8 @@ func shrink(body, stat string, maxBytes int) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(head)
+	b.WriteString(stat)
+	b.WriteString(truncNote)
 	for i, s := range sections {
 		if keep[i] {
 			b.WriteString(s)
@@ -205,17 +214,6 @@ func wholeSections(prefix string) string {
 		return ""
 	}
 	return prefix[:len(prefix)-len(sections[len(sections)-1])]
-}
-
-func cutLines(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	cut := s[:maxBytes]
-	if i := strings.LastIndexByte(cut, '\n'); i > 0 {
-		return cut[:i+1]
-	}
-	return cut
 }
 
 // IncludedFiles applies the same filters as the patch, before truncation.

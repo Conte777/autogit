@@ -14,6 +14,8 @@ import (
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/gen"
 	"github.com/Conte777/autogit/internal/git"
+	"github.com/Conte777/autogit/internal/proc"
+	"github.com/Conte777/autogit/internal/provider/claudecli"
 	"github.com/Conte777/autogit/internal/provider/mock"
 	"github.com/Conte777/autogit/internal/ui"
 )
@@ -36,6 +38,22 @@ func TestCommitStagedOnly(t *testing.T) {
 	}
 	if files := e.git("show", "--name-only", "--format=", "HEAD"); strings.Contains(files, "b.txt") {
 		t.Errorf("an unstaged file was committed:\n%s", files)
+	}
+}
+
+func TestSplitReportsTruncationWhenNoDiffTextFits(t *testing.T) {
+	e := newEnv(t, "[[1,2]]", "feat: add both files")
+	e.write("a.txt", "one\n")
+	e.write("b.txt", "two\n")
+	e.git("add", ".")
+	e.cfg.Diff.MaxBytes = 1
+	split := true
+
+	if _, err := e.app().Commit(t.Context(), app.CommitRequest{CLI: true, Split: &split}); err != nil {
+		t.Fatal(err)
+	}
+	if turns := e.prov.SessionTurns(0); len(turns) == 0 || !strings.Contains(turns[0], "truncated") {
+		t.Errorf("split planner was not told the diff was truncated: %q", turns)
 	}
 }
 
@@ -269,6 +287,37 @@ func TestCommitMsgOnRepoWithoutCommits(t *testing.T) {
 	}
 	if got.Message == "" {
 		t.Error("no message produced")
+	}
+}
+
+func TestCommitLanguageReachesClaudeFallback(t *testing.T) {
+	e := newEnv(t)
+	e.write("a.txt", "one\n")
+	e.git("add", "a.txt")
+	e.repoConfig(`{"language":"Russian"}`)
+	e.cfg.Fallback = []string{"claude-cli"}
+	e.prov.SendErr = proc.ProviderFailure(errors.New("rate limit"))
+	e.write("claude", `#!/bin/sh
+printf '%s\0' "$@" > "$0.args"
+read -r line
+printf '%s\n' '{"type":"result","result":"feat: add the first file"}'
+`)
+	bin := filepath.Join(e.dir, "claude")
+	chmodExec(t, bin)
+	a := e.app()
+	a.Fallback = func(string) (gen.Provider, error) {
+		return &claudecli.Provider{Binary: bin}, nil
+	}
+
+	if _, err := a.Commit(t.Context(), app.CommitRequest{Preview: true}); err != nil {
+		t.Fatal(err)
+	}
+	argv, err := os.ReadFile(bin + ".args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(argv), "\x00--settings\x00"+`{"language":"Russian"}`+"\x00") {
+		t.Errorf("Claude fallback missing session language: %q", argv)
 	}
 }
 
