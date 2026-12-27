@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Conte777/autogit/internal/proc"
 )
@@ -350,10 +351,11 @@ type Result struct {
 
 // Commit writes msg through stdin and reports what git actually recorded.
 func (r *Repo) Commit(ctx context.Context, msg string) (Result, error) {
-	return r.commit(ctx, msg, false)
+	result, _, err := r.commit(ctx, msg, false)
+	return result, err
 }
 
-func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, error) {
+func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, string, error) {
 	// -F - because `-m` is not what git's own editor path does, and
 	// --cleanup=whitespace because the default strips body lines starting
 	// with '#'.
@@ -362,22 +364,37 @@ func (r *Repo) commit(ctx context.Context, msg string, amend bool) (Result, erro
 		args = append(args, "--amend")
 	}
 	if _, err := r.run(ctx, r.commitTimeout(), msg, args...); err != nil {
-		return Result{}, r.explainCommitFailure(ctx, err)
+		return Result{}, "", r.explainCommitFailure(ctx, err)
 	}
-	// A commit-msg hook may have rewritten the message; report what landed.
-	out, err := r.run(ctx, defaultTimeout, "", "log", "-1", "--format=%H%x00%h%x00%B")
+	// Read the tree and parents alongside the message a hook may have rewritten.
+	// Signature output can prefix the hash and UTF-16 adds stray NULs.
+	out, err := r.run(ctx, defaultTimeout, "", "log", "-1", "--no-show-signature", "--encoding=UTF-8",
+		"--format=%H%x00%h%x00%T %P%x00%e%x00%B")
 	if err != nil {
-		return Result{}, err
+		return Result{}, "", err
 	}
-	parts := strings.SplitN(out, "\x00", 3)
-	if len(parts) < 3 {
-		return Result{}, fmt.Errorf("cannot read back the commit that was just created")
+	parts := strings.SplitN(out, "\x00", 5)
+	if len(parts) < 5 {
+		return Result{}, "", fmt.Errorf("cannot read back the commit that was just created")
 	}
-	return Result{
+	result := Result{
 		Hash:      parts[0],
 		ShortHash: parts[1],
-		Message:   strings.TrimRight(parts[2], "\n"),
-	}, nil
+		Message:   strings.TrimRight(parts[4], "\n"),
+	}
+	// A hook can transcode text to bytes that also form valid UTF-8.
+	// Keep Git's decoding when it matches the input. Otherwise check for
+	// UTF-8 bytes that i18n.commitEncoding labeled with another encoding.
+	if parts[3] != "" && result.Message != strings.TrimRight(msg, "\n") {
+		raw, readErr := r.run(ctx, defaultTimeout, "", "cat-file", "commit", result.Hash)
+		if readErr != nil {
+			return result, parts[2], readErr
+		}
+		if _, body, ok := strings.Cut(raw, "\n\n"); ok && utf8.ValidString(body) {
+			result.Message = strings.TrimRight(body, "\n")
+		}
+	}
+	return result, parts[2], nil
 }
 
 // explainCommitFailure names the emptied index as the state it is: a second

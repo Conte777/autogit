@@ -148,6 +148,42 @@ func TestCommitReportsHookRewrite(t *testing.T) {
 	}
 }
 
+func TestCommitReportsMessageWithLegacyEncoding(t *testing.T) {
+	const msg = "feat: café"
+	for _, tc := range []struct {
+		name, encoding, input, stored, want string
+	}{
+		{"unchanged", "ISO-8859-1", msg, msg, msg},
+		{"UTF-8 hook", "ISO-8859-1", msg, "fix: café", "fix: café"},
+		{"Latin-1 hook", "ISO-8859-1", msg, "fix: caf\xe9", "fix: café"},
+		// The GBK bytes for 系统 also form valid UTF-8 for a different string.
+		{"GBK hook", "GBK", "feat: 系统\n", "feat: \xcf\xb5\xcd\xb3", "feat: 系统"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+			dir := newRepo(t)
+			runGit(t, dir, "config", "i18n.commitEncoding", tc.encoding)
+			if tc.stored != tc.input {
+				writeHook(t, dir, "commit-msg", "#!/bin/sh\nprintf '%s\\n' '"+tc.stored+"' > \"$1\"\n")
+			}
+			write(t, dir, "a.txt", "one\n")
+			runGit(t, dir, "add", "a.txt")
+
+			got, err := open(t, dir).Commit(t.Context(), tc.input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Message != tc.want {
+				t.Errorf("reported %q, want %q", got.Message, tc.want)
+			}
+			raw := runGit(t, dir, "cat-file", "commit", got.Hash)
+			if !strings.Contains(raw, "\nencoding "+tc.encoding+"\n") || !strings.HasSuffix(raw, "\n\n"+tc.stored+"\n") {
+				t.Errorf("unexpected commit bytes: %q", raw)
+			}
+		})
+	}
+}
+
 func TestCommitOnAnEmptyIndexIsNothingToCommit(t *testing.T) {
 	ctx := context.Background()
 	dir := newRepo(t)
