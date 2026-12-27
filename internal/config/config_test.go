@@ -800,6 +800,32 @@ func TestWorkspaceRuleScopesSettingsToItsTree(t *testing.T) {
 	}
 }
 
+func TestRelativeWorkspacePathUsesTheGlobalConfigDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	repoRoot := filepath.Join(dir, "settings", "work", "service")
+	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := workspaceConfig(t, "settings", `[{"path":"work","provider":"openai","preset":"ticket"}]`)
+
+	cases := map[string]config.Options{
+		"GlobalPath":     {GlobalPath: path, RepoRoot: repoRoot, Env: envOf(nil)},
+		"AUTOGIT_CONFIG": {RepoRoot: repoRoot, Env: envOf(map[string]string{"AUTOGIT_CONFIG": path})},
+	}
+	for name, opts := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, err := config.Load(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Provider != "openai" || cfg.Preset != "ticket" {
+				t.Errorf("Provider = %q, Preset = %q, want openai and ticket", cfg.Provider, cfg.Preset)
+			}
+		})
+	}
+}
+
 func TestWorkspaceRuleOutsideTheTreeIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	repoRoot := filepath.Join(dir, "elsewhere")

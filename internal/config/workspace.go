@@ -65,7 +65,10 @@ func applyWorkspaces(cfg *Config, path, repoRoot string) error {
 	if len(cfg.Workspaces) == 0 {
 		return nil
 	}
-	dir := filepath.Dir(path)
+	dir, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return configErr("%s: resolve workspace base directory: %v", path, err)
+	}
 	root := absPath(repoRoot, cfg.env)
 
 	type match struct {
