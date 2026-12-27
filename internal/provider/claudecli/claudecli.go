@@ -174,7 +174,21 @@ func (s *session) Send(ctx context.Context, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.stdin.Write(append(line, '\n')); err != nil {
+
+	// A full pipe can block Write before we reach the event loop. Join the
+	// cancellation callback before Close can reap the process.
+	killed := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		s.kill()
+		_ = s.stdin.Close()
+		close(killed)
+	})
+	_, err = s.stdin.Write(append(line, '\n'))
+	if !stop() {
+		<-killed
+		return "", ctx.Err()
+	}
+	if err != nil {
 		return "", fmt.Errorf("claude stdin closed: %w%s", err, s.stderrReason())
 	}
 
