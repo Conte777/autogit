@@ -266,17 +266,28 @@ func TestPreparedMessageKeepsHashBodyLines(t *testing.T) {
 	}
 }
 
-func TestDropConflictBlock(t *testing.T) {
-	for _, tc := range []struct{ name, in, want string }{
-		{"merge", "Merge branch 'x'\n\n# Conflicts:\n#\ta.txt\n", "Merge branch 'x'"},
-		{"no block", "feat: a\n\nbody\n", "feat: a\n\nbody"},
-		{"hash body kept", "feat: a\n\n#123 ref\n", "feat: a\n\n#123 ref"},
-		{"other comment char", "subject\n\n; Conflicts:\n;\ta.txt\n", "subject"},
-		{"body then block", "feat: a\n\n#1 keep\n\n# Conflicts:\n#\ta.txt\n", "feat: a\n\n#1 keep"},
+func TestPreparedMessageKeepsEditedConflictLists(t *testing.T) {
+	dir := diverged(t)
+	runGit(t, dir, "config", "core.commentChar", "#")
+	tryGit(dir, "merge", "side")
+	if got := runGit(t, dir, "diff", "--name-only", "--diff-filter=U"); got != "a.txt\n" {
+		t.Fatalf("expected a conflict in a.txt, got %q", got)
+	}
+	r := open(t, dir)
+	for _, tc := range []struct{ name, message string }{
+		{"subject", "# Conflicts:\n#\ta.txt"},
+		{"different prefix", "subject\n\nX Conflicts:\nX\ta.txt"},
+		{"different path", "subject\n\n# Conflicts:\n#\tb.txt"},
+		{"footer", "subject\n\n# Conflicts:\n#\ta.txt\n\nRefs: T-42"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := dropConflictBlock(tc.in); got != tc.want {
-				t.Fatalf("dropConflictBlock(%q) = %q, want %q", tc.in, got, tc.want)
+			write(t, dir, ".git/MERGE_MSG", tc.message+"\n")
+			got, err := r.PreparedMessage(t.Context(), OpMerge)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.message {
+				t.Errorf("PreparedMessage() = %q, want %q", got, tc.message)
 			}
 		})
 	}
