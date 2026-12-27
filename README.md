@@ -181,7 +181,9 @@ outright: there the tool is `--continue`, and a commit from autogit would leave
 the todo list unadvanced and quietly drop the remaining steps. A single-commit
 pick or revert has no such list and goes through.
 
-Set `"preparedMessage": false` to generate a message in these states instead.
+With `"preparedMessage": false`, autogit generates a message for a squash
+merge or when only `MERGE_MSG` remains. It refuses to commit while
+`MERGE_HEAD`, `CHERRY_PICK_HEAD` or `REVERT_HEAD` is present.
 
 ### Exit codes
 
@@ -190,7 +192,7 @@ Set `"preparedMessage": false` to generate a message in these states instead.
 | 0 | success, including `--dry-run` |
 | 1 | internal error |
 | 2 | usage error |
-| 3 | not a git repository, a state that blocks committing, unresolved conflicts, or a git command that failed or timed out |
+| 3 | not a git repository, a state that blocks committing, unresolved conflicts, a branch name already in use, or a git command that failed or timed out |
 | 4 | nothing to commit |
 | 5 | protected branch refusal |
 | 6 | provider failure (missing binary, 401, timeout, network) |
