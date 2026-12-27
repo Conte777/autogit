@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Conte777/autogit/internal/testgit"
 )
 
 // lefthook runs `go test ./...` from the pre-push hook, where git exports
@@ -33,6 +35,24 @@ func TestTestRepoIsIsolatedFromAnInheritedGitDir(t *testing.T) {
 	}
 	if strings.Contains(string(cfg), "inner@example.com") {
 		t.Errorf("the helper wrote into the repo GIT_DIR pointed at:\n%s", cfg)
+	}
+}
+
+func TestNewRepoOverridesIdentityInTemplateCommonDir(t *testing.T) {
+	template := t.TempDir()
+	write(t, template, "commondir", "shared\n")
+	write(t, template, "shared/config", "[user]\n\temail = template@example.org\n")
+	for _, name := range []string{"objects", "refs"} {
+		if err := os.Mkdir(filepath.Join(template, "shared", name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("GIT_TEMPLATE_DIR", template)
+	t.Setenv("GIT_TRACE", "1")
+
+	dir := newRepo(t)
+	if got := strings.TrimSpace(testgit.Output(t, dir, "config", "--local", "user.email")); got != "test@example.com" {
+		t.Errorf("Git sees user.email = %q, want test@example.com", got)
 	}
 }
 

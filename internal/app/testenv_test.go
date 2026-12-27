@@ -14,6 +14,7 @@ import (
 	"github.com/Conte777/autogit/internal/config"
 	"github.com/Conte777/autogit/internal/git"
 	"github.com/Conte777/autogit/internal/provider/mock"
+	"github.com/Conte777/autogit/internal/testgit"
 	"github.com/Conte777/autogit/internal/ui"
 )
 
@@ -30,11 +31,7 @@ type env struct {
 
 func newEnv(t *testing.T, replies ...string) *env {
 	t.Helper()
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-b", "main")
-	gitRun(t, dir, "config", "user.email", "test@example.com")
-	gitRun(t, dir, "config", "user.name", "Test")
-	gitRun(t, dir, "config", "commit.gpgsign", "false")
+	dir := testgit.NewRepo(t, "main", gitRun)
 
 	repo, err := git.Open(context.Background(), dir, git.Options{})
 	if err != nil {
