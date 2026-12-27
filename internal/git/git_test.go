@@ -17,12 +17,25 @@ func TestOpenRejectsNonRepo(t *testing.T) {
 
 func TestOpenRejectsBare(t *testing.T) {
 	dir := t.TempDir()
-	runGit(t, dir, "init", "--bare", "-b", "main")
+	runGit(t, dir, "init", "--bare")
 
 	_, err := Open(context.Background(), dir, Options{})
 	var se *StateError
 	if !errors.As(err, &se) {
 		t.Fatalf("Open on a bare repo err = %v, want *StateError", err)
+	}
+}
+
+func TestOpenPreservesRootWhitespaceFromSubdirectory(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "repo with spaces \n")
+	sub := filepath.Join(root, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, root, "init")
+
+	if got, want := open(t, sub).Root(), realPath(t, root); got != want {
+		t.Fatalf("Root() = %q, want %q", got, want)
 	}
 }
 
